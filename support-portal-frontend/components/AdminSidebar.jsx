@@ -1,105 +1,64 @@
 "use client";
-import { useState, useEffect } from "react";
+
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Users, Ticket, LogOut, ShieldCheck, Building2, Network, BookOpen, FileText, Sparkles, Brain, Link2, Settings } from "lucide-react";
-import { motion } from "framer-motion";
+import { BookOpen, Brain, Building2, FileText, LayoutDashboard, LifeBuoy, Link2, LogOut, Network, Settings, Sparkles, Ticket, Users } from "lucide-react";
 
-export default function AdminSidebar({ onNavigate }) {
-  const pathname = usePathname();
-  const [userName, setUserName] = useState("Administrator");
-
-  // Load user name on the client only — prevents hydration mismatch
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem("user");
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed?.name) setUserName(parsed.name);
-      }
-    } catch {
-      // keep default
-    }
-  }, []);
-
-  const navLinks = [
-    { href: "/admin/dashboard", label: "Platform Overview", icon: LayoutDashboard },
-    { href: "/admin/tickets", label: "Global Tickets", icon: Ticket },
-    { href: "/admin/departments", label: "Departments", icon: Building2 },
-    { href: "/admin/teams", label: "Teams", icon: Network },
-    { href: "/admin/agents", label: "Agent Directory", icon: Users },
-    { href: "/admin/knowledge", label: "Knowledge Base", icon: BookOpen },
-    { href: "/admin/documents", label: "Documents Hub", icon: FileText },
-    { href: "/admin/ai", label: "AI Copilot", icon: Sparkles },
-    { href: "/admin/routing", label: "Smart Routing", icon: Brain },
-    { href: "/admin/integrations", label: "Integrations", icon: Link2 },
+const groups = [
+  { label: "Workspace", links: [
+    { href: "/admin/dashboard", label: "Overview", icon: LayoutDashboard },
+    { href: "/admin/tickets", label: "Tickets", icon: Ticket },
     { href: "/admin/customers", label: "Customers", icon: Users },
+  ] },
+  { label: "AI & knowledge", links: [
+    { href: "/admin/ai", label: "AI Assistant", icon: Sparkles },
+    { href: "/admin/routing", label: "Routing & automation", icon: Brain },
+    { href: "/admin/knowledge", label: "Knowledge base", icon: BookOpen },
+    { href: "/admin/documents", label: "Documents", icon: FileText },
+  ] },
+  { label: "Workforce", links: [
+    { href: "/admin/teams", label: "Teams", icon: Network },
+    { href: "/admin/agents", label: "Agents", icon: Users },
+    { href: "/admin/departments", label: "Departments", icon: Building2 },
+  ] },
+  { label: "Administration", links: [
+    { href: "/admin/integrations", label: "Integrations", icon: Link2 },
     { href: "/admin/settings", label: "Settings", icon: Settings },
-  ];
+  ] },
+];
 
-  const handleLogout = () => {
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
-    window.location.href = "/login";
-  };
-
+export default function AdminSidebar({ onNavigate, user, organizationName, onSignOut, signingOut }) {
+  const pathname = usePathname();
+  const name = user?.display_name || [user?.first_name, user?.last_name].filter(Boolean).join(" ");
   return (
-    <aside className={`${onNavigate ? "block" : "hidden md:flex"} w-64 bg-white border-r border-stone-200 min-h-screen flex-col font-sans`}>
-      <div className="p-8">
-        <div className="flex items-center gap-2 mb-1">
-          <ShieldCheck className="text-accent-600 w-6 h-6" />
-          <h2 className="text-xl font-bold text-stone-900 tracking-tight">SupportDesk</h2>
-        </div>
-        <div className="text-[10px] font-bold text-accent-700 uppercase tracking-widest ml-1 bg-accent-50 px-2 py-0.5 rounded-full inline-block border border-accent-100">
-          Admin Terminal
-        </div>
+    <aside className="flex h-full w-60 flex-col border-r border-slate-200 bg-white">
+      <Link href="/admin/dashboard" onClick={onNavigate} className="flex h-16 shrink-0 items-center gap-2.5 border-b border-slate-100 px-5" aria-label="SupportDesk overview">
+        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-white"><LifeBuoy className="h-5 w-5" /></span>
+        <span className="text-lg font-semibold tracking-tight text-slate-900">SupportDesk</span>
+      </Link>
+      <div className="mx-3 my-4 flex items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+        <Building2 className="h-4 w-4 shrink-0 text-slate-500" />
+        <div className="min-w-0"><div className="truncate text-xs font-semibold text-slate-800">{organizationName || "Your workspace"}</div><div className="mt-0.5 text-[11px] text-slate-500">Support workspace</div></div>
       </div>
-
-      <nav className="flex-1 px-4 space-y-1 mt-4">
-        {navLinks.map((link) => {
-          const isActive = pathname === link.href || pathname.startsWith(link.href + "/");
-          const Icon = link.icon;
-          return (
-            <Link
-              key={link.href}
-              href={link.href}
-              onClick={() => onNavigate && onNavigate()}
-              className={`group flex items-center gap-3 px-4 py-2.5 rounded-xl transition-colors text-sm font-semibold ${
-                isActive
-                ? "bg-stone-50 text-accent-600 border border-stone-100 shadow-sm"
-                : "text-stone-500 hover:text-stone-900 hover:bg-stone-50"
-                }`}
-            >
-              <Icon className={`w-4 h-4 transition-all ${isActive ? "text-accent-600" : "text-stone-400 group-hover:text-stone-600"}`} />
-              <span>{link.label}</span>
-              {isActive && (
-                <div className="ml-auto w-1 h-3 rounded-full bg-accent-600" />
-              )}
-            </Link>
-          );
-        })}
+      <nav aria-label="Workspace navigation" className="flex-1 space-y-5 overflow-y-auto px-3 pb-5">
+        {groups.map((group) => <div key={group.label}>
+          <p className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400">{group.label}</p>
+          <ul className="space-y-0.5">{group.links.map(({ href, label, icon: Icon }) => {
+            const active = pathname === href || pathname.startsWith(`${href}/`);
+            const ai = href === "/admin/ai";
+            return <li key={href}><Link href={href} onClick={onNavigate} aria-current={active ? "page" : undefined}
+              className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors ${active ? "bg-blue-50 text-blue-700" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"}`}>
+              <Icon className={`h-4 w-4 shrink-0 ${active ? "text-blue-600" : ai ? "text-violet-500" : "text-slate-400"}`} />{label}
+            </Link></li>;
+          })}</ul>
+        </div>)}
       </nav>
-
-      <div className="p-6 mt-auto border-t border-stone-100">
-        <div className="flex items-center gap-3 mb-6 px-2">
-          <div className="w-8 h-8 rounded-lg bg-stone-50 flex items-center justify-center border border-stone-200">
-            <Users className="w-4 h-4 text-stone-400" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="text-[10px] text-stone-400 font-bold uppercase tracking-wider">Operator</div>
-            <div className="text-xs font-bold text-stone-900 truncate">
-              {userName}
-            </div>
-          </div>
-        </div>
-
-        <button
-          onClick={handleLogout}
-          className="w-full flex items-center justify-center gap-2 text-stone-400 py-2 rounded-xl text-xs font-bold group hover:text-rose-600 transition-colors"
-        >
-          <LogOut className="w-3.5 h-3.5 group-hover:-translate-x-0.5 transition-transform" />
-          Terminate Terminal
-        </button>
+      <div className="shrink-0 border-t border-slate-200 p-3">
+        <Link href="/settings/profile" onClick={onNavigate} className="flex items-center gap-2.5 rounded-lg p-2 hover:bg-slate-50">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-semibold text-blue-700">{(name || "S").slice(0, 1).toUpperCase()}</span>
+          <span className="min-w-0"><span className="block truncate text-xs font-semibold text-slate-800">{name || "Support agent"}</span><span className="text-[11px] capitalize text-slate-500">{user?.role?.toLowerCase()}</span></span>
+        </Link>
+        <button type="button" onClick={onSignOut} disabled={signingOut} className="mt-1 flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-slate-500 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"><LogOut className="h-4 w-4" />{signingOut ? "Signing out…" : "Sign out"}</button>
       </div>
     </aside>
   );

@@ -214,7 +214,9 @@ def create_app() -> FastAPI:
 
     # Static Files Mount for Avatars
     os.makedirs("static/uploads/avatars", exist_ok=True)
-    app.mount("/static", StaticFiles(directory="static"), name="static")
+    app.mount(
+        "/static/uploads/avatars", StaticFiles(directory="static/uploads/avatars"), name="avatars"
+    )
 
     # Root-level health probes (no /api/v1 prefix)
     # Used by: Render health check, Kubernetes probes, Docker, uptime monitors

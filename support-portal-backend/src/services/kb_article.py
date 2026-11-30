@@ -6,7 +6,7 @@ import structlog
 from sqlalchemy.orm import Session
 
 from src.core.exceptions import SupportDeskException
-from src.models import KBArticle, KBArticleStatus, KBArticleVersion, VisibilityLevel
+from src.models import KBArticle, KBArticleStatus, KBArticleVersion, User, VisibilityLevel
 from src.repositories.kb_article import KBArticleRepository
 from src.repositories.kb_version import KBVersionRepository
 
@@ -45,9 +45,10 @@ class KBArticleService:
         skip: int = 0,
         limit: int = 50,
         sort_by: str = "updated_at",
+        actor: Optional[User] = None,
     ) -> Tuple[List[KBArticle], int]:
         return self.repo.search(
-            org_id, query, category_id, status, visibility, skip, limit, sort_by
+            org_id, query, category_id, status, visibility, skip, limit, sort_by, actor
         )
 
     def create_article(self, data: dict, org_id: uuid.UUID, author_id: uuid.UUID) -> KBArticle:

@@ -6,7 +6,7 @@ import Link from "next/link";
 import { 
   ArrowLeft, FileText, Loader2, Search, Settings, 
   Trash2, RefreshCw, CheckCircle2, XCircle, Clock,
-  FileDigit, FileJson, Hash
+  FileDigit, FileJson, Hash, Download
 } from "lucide-react";
 import { format } from "date-fns";
 
@@ -26,6 +26,8 @@ export default function DocumentDetails() {
   const router = useRouter();
   
   const [doc, setDoc] = useState(null);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState("");
   const [chunks, setChunks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadingChunks, setLoadingChunks] = useState(false);
@@ -75,6 +77,26 @@ export default function DocumentDetails() {
       console.error(err);
     } finally {
       setLoadingChunks(false);
+    }
+  };
+
+  const handleDownload = async () => {
+    setDownloading(true);
+    setDownloadError("");
+    try {
+      const response = await api.get(`/documents/${id}/download`, { responseType: "blob" });
+      const url = URL.createObjectURL(response.data);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = doc.original_filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setDownloadError("The document could not be downloaded. Please try again.");
+    } finally {
+      setDownloading(false);
     }
   };
 
@@ -160,6 +182,9 @@ export default function DocumentDetails() {
           </div>
           
           <div className="flex items-center gap-3 w-full lg:w-auto">
+            <button type="button" onClick={handleDownload} disabled={downloading} className="flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50">
+              <Download className="h-4 w-4" />{downloading ? "Downloading…" : "Download"}
+            </button>
             {(doc.status === 'FAILED' || doc.status === 'UPLOADED') && (
               <button
                 onClick={handleRetry}
@@ -179,6 +204,7 @@ export default function DocumentDetails() {
           </div>
         </div>
 
+        {downloadError && <p role="alert" className="text-sm text-red-600">{downloadError}</p>}
         {doc.error_message && (
           <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-sm text-red-800">
             <strong>Error Processing Document:</strong> {doc.error_message}

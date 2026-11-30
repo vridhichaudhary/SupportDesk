@@ -373,7 +373,9 @@ def test_copilot_draft_published_only_articles(db_session: Session):
     with patch("src.services.embeddings.embedding_service.get_embedding", return_value=[0.1] * 768):
         from src.services.retrieval import retrieval_service
 
-        search_results = retrieval_service.search(db_session, org.id, "guide", top_k=10)
+        search_results = retrieval_service.search(
+            db_session, org.id, "guide", top_k=10, actor=agent
+        )
 
         # Only the published article should be returned
         titles = [s["title"] for s in search_results]

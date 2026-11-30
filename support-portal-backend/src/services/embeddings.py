@@ -1,10 +1,12 @@
 import abc
+import math
 from typing import List, Optional
 
 import google.generativeai as genai
 import structlog
 
 from src.core.config import settings
+from src.core.exceptions import ServiceUnavailableException
 
 logger = structlog.get_logger()
 
@@ -38,10 +40,10 @@ class GeminiEmbeddingProvider(EmbeddingProvider):
             if "embedding-001" in self.model_name or "embedding-2" in self.model_name:
                 kwargs["output_dimensionality"] = 768
             response = genai.embed_content(**kwargs)
-            return response["embedding"]
+            return validate_embedding(response["embedding"])
         except Exception as e:
-            logger.error("Gemini embedding generation failed", error=str(e), text_preview=text[:50])
-            return None
+            logger.error("Gemini embedding generation failed", error_type=type(e).__name__)
+            raise ServiceUnavailableException("Knowledge embedding service is unavailable.") from e
 
     def get_embeddings(
         self, texts: List[str], task_type: str = "retrieval_document"
@@ -51,26 +53,36 @@ class GeminiEmbeddingProvider(EmbeddingProvider):
             if "embedding-001" in self.model_name or "embedding-2" in self.model_name:
                 kwargs["output_dimensionality"] = 768
             response = genai.embed_content(**kwargs)
-            return response.get("embedding", [None] * len(texts))
+            embeddings = response.get("embedding", [])
+            if len(embeddings) != len(texts):
+                raise ValueError("Embedding batch size mismatch")
+            return [validate_embedding(vector) for vector in embeddings]
         except Exception as e:
             logger.error(
-                "Gemini batch embedding generation failed", error=str(e), num_texts=len(texts)
+                "Gemini batch embedding generation failed",
+                error_type=type(e).__name__,
+                num_texts=len(texts),
             )
-            return [None] * len(texts)
+            raise ServiceUnavailableException("Knowledge embedding service is unavailable.") from e
 
 
-class MockEmbeddingProvider(EmbeddingProvider):
-    """Fallback provider when API key is missing. Generates zero-vectors."""
+def validate_embedding(vector) -> List[float]:
+    if not isinstance(vector, (list, tuple)) or len(vector) != 768:
+        raise ValueError("Embedding dimension mismatch")
+    values = [float(value) for value in vector]
+    if not all(math.isfinite(value) for value in values) or not any(values):
+        raise ValueError("Invalid embedding values")
+    return values
 
-    def get_embedding(
-        self, text: str, task_type: str = "retrieval_document"
-    ) -> Optional[List[float]]:
-        return [0.0] * 768
 
-    def get_embeddings(
-        self, texts: List[str], task_type: str = "retrieval_document"
-    ) -> List[Optional[List[float]]]:
-        return [[0.0] * 768 for _ in texts]
+class UnconfiguredEmbeddingProvider(EmbeddingProvider):
+    """Missing credentials are an explicit error, never fabricated knowledge."""
+
+    def get_embedding(self, text: str, task_type: str = "retrieval_document"):
+        raise ServiceUnavailableException("Knowledge embedding service is not configured.")
+
+    def get_embeddings(self, texts: List[str], task_type: str = "retrieval_document"):
+        raise ServiceUnavailableException("Knowledge embedding service is not configured.")
 
 
 def _init_embedding_service() -> EmbeddingProvider:
@@ -78,8 +90,8 @@ def _init_embedding_service() -> EmbeddingProvider:
         logger.info("Initializing Gemini embedding service")
         return GeminiEmbeddingProvider(api_key=settings.GEMINI_API_KEY)
     else:
-        logger.warning("GEMINI_API_KEY not found. Falling back to MockEmbeddingProvider.")
-        return MockEmbeddingProvider()
+        logger.warning("Knowledge embedding service is unconfigured")
+        return UnconfiguredEmbeddingProvider()
 
 
 embedding_service = _init_embedding_service()

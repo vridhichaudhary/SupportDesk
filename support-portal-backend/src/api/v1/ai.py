@@ -13,7 +13,7 @@ router = APIRouter(prefix="/ai", tags=["ai"])
 
 
 class AskRequest(BaseModel):
-    query: str = Field(..., description="The user's question")
+    query: str = Field(..., min_length=1, max_length=8000, description="The user's question")
     session_id: Optional[uuid.UUID] = Field(
         None, description="Optional ID of an existing session to continue"
     )

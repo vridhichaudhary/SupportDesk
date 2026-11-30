@@ -6,7 +6,7 @@ import httpx
 import structlog
 
 from src.core.config import settings
-from src.core.exceptions import ValidationException
+from src.core.exceptions import ServiceUnavailableException, ValidationException
 
 logger = structlog.get_logger()
 
@@ -29,10 +29,20 @@ class OAuthUserInfo:
         self.avatar_url = avatar_url
 
 
+def require_oauth_configuration(client_id: str, client_secret: str) -> None:
+    if (
+        not client_id
+        or not client_secret
+        or client_id.startswith("mock-")
+        or client_secret.startswith("mock-")
+    ):
+        raise ServiceUnavailableException("This sign-in provider is not configured.")
+
+
 class GoogleOAuthProvider:
     def __init__(self) -> None:
-        self.client_id = os.getenv("GOOGLE_CLIENT_ID", "mock-google-client-id")
-        self.client_secret = os.getenv("GOOGLE_CLIENT_SECRET", "mock-google-client-secret")
+        self.client_id = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+        self.client_secret = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
 
     @property
     def redirect_uri(self) -> str:
@@ -47,6 +57,7 @@ class GoogleOAuthProvider:
         return uri
 
     def get_authorization_url(self, state: str) -> str:
+        require_oauth_configuration(self.client_id, self.client_secret)
         base_url = "https://accounts.google.com/o/oauth2/v2/auth"
         params = {
             "response_type": "code",
@@ -58,18 +69,9 @@ class GoogleOAuthProvider:
         return f"{base_url}?{urlencode(params)}"
 
     async def get_user_info(self, code: str) -> OAuthUserInfo:
-        # Mock / Development mode fallback if no valid real secrets
-        if self.client_id == "mock-google-client-id":
-            return OAuthUserInfo(
-                provider="google",
-                provider_id="google-mock-12345",
-                email="google.user@example.com",
-                first_name="Google",
-                last_name="User",
-                avatar_url="https://lh3.googleusercontent.com/a/default-user",
-            )
+        require_oauth_configuration(self.client_id, self.client_secret)
 
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=15.0) as client:
             token_resp = await client.post(
                 "https://oauth2.googleapis.com/token",
                 data={
@@ -92,6 +94,12 @@ class GoogleOAuthProvider:
             if user_resp.status_code != 200:
                 raise ValidationException("Failed to fetch Google user profile")
             user_data = user_resp.json()
+            if (
+                not user_data.get("id")
+                or not user_data.get("email")
+                or not user_data.get("verified_email")
+            ):
+                raise ValidationException("Google did not return a verified email address")
 
             return OAuthUserInfo(
                 provider="google",
@@ -105,8 +113,8 @@ class GoogleOAuthProvider:
 
 class GitHubOAuthProvider:
     def __init__(self) -> None:
-        self.client_id = os.getenv("GITHUB_CLIENT_ID", "mock-github-client-id")
-        self.client_secret = os.getenv("GITHUB_CLIENT_SECRET", "mock-github-client-secret")
+        self.client_id = os.getenv("GITHUB_CLIENT_ID", "").strip()
+        self.client_secret = os.getenv("GITHUB_CLIENT_SECRET", "").strip()
 
     @property
     def redirect_uri(self) -> str:
@@ -121,6 +129,7 @@ class GitHubOAuthProvider:
         return uri
 
     def get_authorization_url(self, state: str) -> str:
+        require_oauth_configuration(self.client_id, self.client_secret)
         base_url = "https://github.com/login/oauth/authorize"
         params = {
             "client_id": self.client_id,
@@ -131,17 +140,9 @@ class GitHubOAuthProvider:
         return f"{base_url}?{urlencode(params)}"
 
     async def get_user_info(self, code: str) -> OAuthUserInfo:
-        if self.client_id == "mock-github-client-id":
-            return OAuthUserInfo(
-                provider="github",
-                provider_id="github-mock-67890",
-                email="github.user@example.com",
-                first_name="GitHub",
-                last_name="User",
-                avatar_url="https://avatars.githubusercontent.com/u/9919?v=4",
-            )
+        require_oauth_configuration(self.client_id, self.client_secret)
 
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=15.0) as client:
             token_resp = await client.post(
                 "https://github.com/login/oauth/access_token",
                 headers={"Accept": "application/json"},
@@ -176,13 +177,16 @@ class GitHubOAuthProvider:
                     "User-Agent": "SupportDesk-AI",
                 },
             )
-            email = user_data.get("email")
-            if not email and emails_resp.status_code == 200:
+            email = None
+            if emails_resp.status_code == 200:
                 emails = emails_resp.json()
                 for e in emails:
-                    if e.get("primary"):
+                    if e.get("primary") and e.get("verified"):
                         email = e.get("email")
                         break
+
+            if not email or not user_data.get("id"):
+                raise ValidationException("GitHub did not return a verified primary email address")
 
             name_parts = (user_data.get("name") or "GitHub User").split(" ", 1)
             first_name = name_parts[0]
@@ -191,7 +195,7 @@ class GitHubOAuthProvider:
             return OAuthUserInfo(
                 provider="github",
                 provider_id=str(user_data.get("id")),
-                email=email or "github.user@example.com",
+                email=email,
                 first_name=first_name,
                 last_name=last_name,
                 avatar_url=user_data.get("avatar_url"),

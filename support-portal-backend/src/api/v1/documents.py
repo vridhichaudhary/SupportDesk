@@ -1,19 +1,31 @@
 import uuid
+from pathlib import Path
 from typing import Optional
 
 import redis
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
 from src.core.dependencies import get_current_user, get_db, get_redis
 from src.core.permissions import permission_engine
-from src.models import Document, DocumentChunk, DocumentStatus, User
+from src.models import Document, DocumentChunk, DocumentStatus, User, UserRole
 from src.schemas.document import DocumentChunkListResponse, DocumentListResponse, DocumentResponse
 from src.services.storage import document_storage_provider
 from src.workers.document_tasks import process_document_task
 
-router = APIRouter(prefix="/documents", tags=["documents"])
+
+def require_staff_documents(current_user: User = Depends(get_current_user)):
+    # Uploaded documents have no customer publication/visibility contract.
+    if current_user.role not in (UserRole.OWNER, UserRole.ADMIN, UserRole.AGENT):
+        raise HTTPException(status_code=403, detail="Documents are restricted to support staff")
+    return current_user
+
+
+router = APIRouter(
+    prefix="/documents", tags=["documents"], dependencies=[Depends(require_staff_documents)]
+)
 
 
 @router.post(
@@ -113,7 +125,9 @@ def list_documents(
     ):
         raise HTTPException(status_code=403, detail="Not authorized to view documents")
 
-    query = db.query(Document).filter(Document.organization_id == current_user.organization_id)
+    query = db.query(Document).filter(
+        Document.organization_id == current_user.organization_id, Document.deleted_at.is_(None)
+    )
 
     if status:
         query = query.filter(Document.status == status)
@@ -151,7 +165,9 @@ def get_document(
     doc = (
         db.query(Document)
         .filter(
-            Document.id == document_id, Document.organization_id == current_user.organization_id
+            Document.id == document_id,
+            Document.organization_id == current_user.organization_id,
+            Document.deleted_at.is_(None),
         )
         .first()
     )
@@ -192,7 +208,9 @@ def get_document_chunks(
     doc = (
         db.query(Document)
         .filter(
-            Document.id == document_id, Document.organization_id == current_user.organization_id
+            Document.id == document_id,
+            Document.organization_id == current_user.organization_id,
+            Document.deleted_at.is_(None),
         )
         .first()
     )
@@ -231,7 +249,9 @@ def retry_document_processing(
     doc = (
         db.query(Document)
         .filter(
-            Document.id == document_id, Document.organization_id == current_user.organization_id
+            Document.id == document_id,
+            Document.organization_id == current_user.organization_id,
+            Document.deleted_at.is_(None),
         )
         .first()
     )
@@ -283,7 +303,9 @@ def delete_document(
     doc = (
         db.query(Document)
         .filter(
-            Document.id == document_id, Document.organization_id == current_user.organization_id
+            Document.id == document_id,
+            Document.organization_id == current_user.organization_id,
+            Document.deleted_at.is_(None),
         )
         .first()
     )
@@ -298,3 +320,29 @@ def delete_document(
     db.delete(doc)
     db.commit()
     return None
+
+
+@router.get("/{document_id}/download", summary="Download an authorized document")
+def download_document(
+    document_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    redis_client: redis.Redis = Depends(get_redis),
+    current_user: User = Depends(get_current_user),
+):
+    doc = get_document(document_id, db, redis_client, current_user)
+    prefix = document_storage_provider.base_url + "/"
+    if not doc.file_url.startswith(prefix):
+        raise HTTPException(status_code=404, detail="Document file not found")
+    object_name = doc.file_url[len(prefix) :]
+    if not object_name or object_name != Path(object_name).name or object_name in (".", ".."):
+        raise HTTPException(status_code=404, detail="Document file not found")
+    storage_root = Path(document_storage_provider.upload_dir).resolve()
+    file_path = (storage_root / object_name).resolve()
+    if not file_path.is_relative_to(storage_root) or not file_path.is_file():
+        raise HTTPException(status_code=404, detail="Document file not found")
+    return FileResponse(
+        file_path,
+        filename=doc.original_filename,
+        media_type="application/octet-stream",
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )

@@ -1,6 +1,6 @@
 # SupportDesk phased implementation backlog
 
-Status: Phase 0 complete; Phases 1–9 proposed and not implemented. Each phase is a separate reviewable delivery with tests, a commit and pushed feature branch. Preserve all current support flows. The detailed schemas/API behavior are in the target and database plans. No UI exposes a feature before its backend works.
+Status: Phases 0 and 1 complete; Phase 2 is next. Phases 2–9 remain to be implemented. See [Phase 1 results](PHASE_1_RESULTS.md) for verification and external limitations. Each phase is a separate reviewable delivery with tests and commits pushed directly to `main`, as requested by the user. Preserve all current support flows. The detailed schemas/API behavior are in the target and database plans. No UI exposes a feature before its backend works.
 
 ## Phase 0 Repository audit
 

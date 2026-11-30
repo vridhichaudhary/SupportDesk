@@ -13,7 +13,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
-from src.core.authorization import require_permission
+from src.core.authorization import require_all_permissions, require_permission
 from src.core.dependencies import get_db
 from src.core.exceptions import ValidationException
 from src.models import Customer, User, UserRole
@@ -310,13 +310,13 @@ def record_copilot_draft_action(
     ticket_id: uuid.UUID,
     suggestion_id: uuid.UUID,
     body: TicketCopilotActionRequest,
-    actor: User = require_permission("view_ai_suggestions"),
+    actor: User = require_all_permissions("view_ai_suggestions", "reply_tickets"),
     db: Session = Depends(get_db),
 ):
     """
     Records agent decision on an AI suggestion (accept, edit, reject).
     Maintains auditability for human-in-the-loop AI assistance.
-    Requires `view_ai_suggestions` permission.
+    Requires `view_ai_suggestions` and `reply_tickets` permissions.
     """
     suggestion = ticket_copilot_service.record_draft_action(
         db,

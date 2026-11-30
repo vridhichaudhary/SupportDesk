@@ -6,7 +6,7 @@
 
 @layer base {
   body {
-    @apply bg-stone-50 text-stone-900;
+    @apply bg-slate-50 text-slate-900;
     font-family: 'Inter', sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -19,4 +19,16 @@
 
 .sky-text {
   @apply text-accent-600;
+}
+@layer base {
+  :focus-visible {
+    @apply outline outline-2 outline-offset-2 outline-blue-500;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from src.core.dependencies import get_current_user, get_db
+from src.core.exceptions import AuthorizationException
 from src.core.permissions import permission_engine
 from src.models import KBArticleStatus, User, VisibilityLevel
 from src.schemas.kb import (
@@ -21,8 +22,19 @@ from src.schemas.kb import (
 )
 from src.services.kb_article import KBArticleService
 from src.services.kb_category import KBCategoryService
+from src.services.knowledge_access import require_article_access
 
 router = APIRouter(prefix="/knowledge", tags=["Knowledge"])
+
+
+def _require_any_permission(*args):
+    if not permission_engine.has_any_permission(*args):
+        raise AuthorizationException("Knowledge permission required")
+
+
+def _require_permission(*args):
+    if not permission_engine.has_permission(*args):
+        raise AuthorizationException("Knowledge permission required")
 
 
 # ── Categories ──────────────────────────────────────────────────────────────
@@ -31,7 +43,7 @@ router = APIRouter(prefix="/knowledge", tags=["Knowledge"])
 @router.get("/categories", response_model=List[KBCategoryResponse])
 def list_categories(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     """List all categories for the organization"""
-    permission_engine.has_any_permission(
+    _require_any_permission(
         db,
         None,
         current_user.id,
@@ -52,7 +64,7 @@ def create_category(
     current_user: User = Depends(get_current_user),
 ):
     """Create a new knowledge base category"""
-    permission_engine.has_permission(
+    _require_permission(
         db,
         None,
         current_user.id,
@@ -73,7 +85,7 @@ def update_category(
     current_user: User = Depends(get_current_user),
 ):
     """Update a knowledge base category"""
-    permission_engine.has_permission(
+    _require_permission(
         db,
         None,
         current_user.id,
@@ -104,7 +116,7 @@ def list_articles(
     current_user: User = Depends(get_current_user),
 ):
     """List and search articles"""
-    permission_engine.has_any_permission(
+    _require_any_permission(
         db,
         None,
         current_user.id,
@@ -132,6 +144,7 @@ def list_articles(
         skip,
         size,
         sort_by,
+        actor=current_user,
     )
 
     pages = math.ceil(total / size) if total > 0 else 0
@@ -146,7 +159,8 @@ def get_article(
     current_user: User = Depends(get_current_user),
 ):
     """Get a specific article by ID"""
-    permission_engine.has_any_permission(
+    require_article_access(db, article_id, current_user)
+    _require_any_permission(
         db,
         None,
         current_user.id,
@@ -167,7 +181,7 @@ def create_article(
     current_user: User = Depends(get_current_user),
 ):
     """Create a new article"""
-    permission_engine.has_any_permission(
+    _require_any_permission(
         db,
         None,
         current_user.id,
@@ -189,7 +203,8 @@ def update_article(
     current_user: User = Depends(get_current_user),
 ):
     """Update an article"""
-    permission_engine.has_any_permission(
+    require_article_access(db, article_id, current_user)
+    _require_any_permission(
         db,
         None,
         current_user.id,
@@ -217,7 +232,8 @@ def transition_article(
     current_user: User = Depends(get_current_user),
 ):
     """Change article status (e.g. DRAFT -> PUBLISHED)"""
-    permission_engine.has_any_permission(
+    require_article_access(db, article_id, current_user)
+    _require_any_permission(
         db,
         None,
         current_user.id,
@@ -240,7 +256,8 @@ def delete_article(
     current_user: User = Depends(get_current_user),
 ):
     """Soft delete an article"""
-    permission_engine.has_any_permission(
+    require_article_access(db, article_id, current_user)
+    _require_any_permission(
         db,
         None,
         current_user.id,
@@ -265,7 +282,17 @@ def get_article_versions(
     current_user: User = Depends(get_current_user),
 ):
     """List all versions of an article"""
-    permission_engine.has_any_permission(
+    require_article_access(db, article_id, current_user)
+    _require_any_permission(
+        db,
+        None,
+        current_user.id,
+        current_user.role,
+        current_user.organization_id,
+        "edit_kb_articles",
+        "manage_knowledge_base",
+    )
+    _require_any_permission(
         db,
         None,
         current_user.id,
@@ -292,7 +319,8 @@ def restore_article_version(
     current_user: User = Depends(get_current_user),
 ):
     """Restore an article to a previous version"""
-    permission_engine.has_any_permission(
+    require_article_access(db, article_id, current_user)
+    _require_any_permission(
         db,
         None,
         current_user.id,
@@ -318,6 +346,7 @@ def record_article_view(
     current_user: User = Depends(get_current_user),
 ):
     """Record a view for an article"""
+    require_article_access(db, article_id, current_user)
     service = KBArticleService(db)
     service.increment_view(article_id, current_user.organization_id)  # type: ignore[arg-type]
     return None
@@ -331,6 +360,7 @@ def vote_article(
     current_user: User = Depends(get_current_user),
 ):
     """Vote on an article"""
+    require_article_access(db, article_id, current_user)
     service = KBArticleService(db)
     service.vote_helpful(article_id, current_user.organization_id, helpful)  # type: ignore[arg-type]
     return None

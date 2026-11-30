@@ -1,6 +1,6 @@
 # SupportDesk production AI upgrade
 
-Phase 0 completed on 23 November 2026 against commit `156d9f4`. Application implementation and Google Cloud provisioning have not started. This proposal preserves SupportDesk as a customer support product and extends its existing FastAPI and Next.js applications.
+Phase 0 completed on 23 November 2026 against commit `156d9f4`. Phase 1 security prerequisites and workspace shell were implemented on 30 November 2026; see [Phase 1 results](PHASE_1_RESULTS.md). Google Cloud provisioning has not started. This proposal preserves SupportDesk as a customer support product and extends its existing FastAPI and Next.js applications.
 
 ## Review order
 

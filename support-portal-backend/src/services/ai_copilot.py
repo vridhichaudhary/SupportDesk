@@ -102,7 +102,7 @@ class AICopilotService:
             return assistant_msg, session
 
         # Retrieve context
-        contexts = retrieval_service.search(db, user.organization_id, query, top_k=5)  # type: ignore[arg-type]
+        contexts = retrieval_service.search(db, user.organization_id, query, top_k=5, actor=user)  # type: ignore[arg-type]
 
         if not contexts:
             assistant_msg = AIChatMessage(
@@ -152,7 +152,7 @@ Answer:"""
             response = self.model.generate_content(prompt)
             answer_text = response.text
         except Exception as e:
-            logger.error("Gemini generation failed", error=str(e))
+            logger.error("Gemini generation failed", error_type=type(e).__name__)
             answer_text = "I encountered an error while generating the answer. Please try again."
             citations = []
 

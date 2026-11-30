@@ -95,6 +95,7 @@ class TicketCopilotService:
             query=search_query[:500],
             top_k=5,
             min_similarity=0.0,
+            actor=actor,
         )
 
         # 4. Handle model availability and missing evidence
@@ -288,9 +289,12 @@ Draft Customer Reply:"""
         """
         suggestion = (
             db.query(AISuggestion)
+            .join(Ticket, AISuggestion.ticket_id == Ticket.id)
             .filter(
                 AISuggestion.id == suggestion_id,
                 AISuggestion.ticket_id == ticket_id,
+                Ticket.organization_id == actor.organization_id,
+                Ticket.deleted_at.is_(None),
             )
             .first()
         )

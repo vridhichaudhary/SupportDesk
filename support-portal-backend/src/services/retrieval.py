@@ -6,6 +6,8 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from src.core.exceptions import AuthorizationException
+from src.core.permissions import permission_engine
 from src.models import (
     Document,
     DocumentStatus,
@@ -13,8 +15,11 @@ from src.models import (
     KBArticleStatus,
     KnowledgeSourceType,
     KnowledgeVector,
+    User,
+    UserRole,
 )
 from src.services.embeddings import embedding_service
+from src.services.knowledge_access import article_access_filter
 
 logger = structlog.get_logger()
 
@@ -28,17 +33,36 @@ class RetrievalService:
         top_k: int = 5,
         source_types: Optional[List[KnowledgeSourceType]] = None,
         min_similarity: float = 0.0,
+        actor: Optional[User] = None,
     ) -> List[Dict[str, Any]]:
         """
         Retrieves the top_k most relevant knowledge chunks using vector similarity.
         Enforces tenant isolation and guarantees only PUBLISHED non-deleted KB articles
         and COMPLETED non-deleted documents are returned.
         """
+        if actor is not None and actor.organization_id != organization_id:
+            raise AuthorizationException("Knowledge access denied")
+        # No caller means public-only access. Documents have no publication policy.
+        staff = actor is not None and actor.role in (UserRole.OWNER, UserRole.ADMIN, UserRole.AGENT)
+        if actor is not None:
+            staff = staff and permission_engine.has_permission(
+                db, None, actor.id, actor.role, organization_id, "view_documents"
+            )
+        can_read_articles = actor is None or permission_engine.has_any_permission(
+            db,
+            None,
+            actor.id,
+            actor.role,
+            organization_id,
+            "view_knowledge_base",
+            "manage_knowledge_base",
+        )
+
         # Generate query embedding
         query_embedding = embedding_service.get_embedding(query, task_type="retrieval_query")
 
         if not query_embedding:
-            logger.error("Failed to generate query embedding", query=query)
+            logger.error("Failed to generate query embedding")
             return []
 
         # Check SQL dialect (SQLite in unit tests vs PostgreSQL in dev/production)
@@ -66,6 +90,19 @@ class RetrievalService:
                     )
                 )
             )
+            article_source = (
+                (KnowledgeVector.source_type == KnowledgeSourceType.KB_ARTICLE)
+                & (KBArticle.organization_id == organization_id)
+                & article_access_filter(actor)
+                & can_read_articles
+            )
+            if staff:
+                document_source = (KnowledgeVector.source_type == KnowledgeSourceType.DOCUMENT) & (
+                    Document.organization_id == organization_id
+                )
+                stmt = stmt.filter(article_source | document_source)
+            else:
+                stmt = stmt.filter(article_source)
             if source_types:
                 stmt = stmt.filter(KnowledgeVector.source_type.in_(source_types))
 
@@ -108,6 +145,19 @@ class RetrievalService:
                 )
             )
 
+            article_source = (
+                (KnowledgeVector.source_type == KnowledgeSourceType.KB_ARTICLE)
+                & (KBArticle.organization_id == organization_id)
+                & article_access_filter(actor)
+                & can_read_articles
+            )
+            if staff:
+                document_source = (KnowledgeVector.source_type == KnowledgeSourceType.DOCUMENT) & (
+                    Document.organization_id == organization_id
+                )
+                stmt = stmt.filter(article_source | document_source)
+            else:
+                stmt = stmt.filter(article_source)
             if source_types:
                 stmt = stmt.filter(KnowledgeVector.source_type.in_(source_types))
 

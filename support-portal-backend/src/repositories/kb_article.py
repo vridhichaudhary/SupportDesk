@@ -4,7 +4,8 @@ from typing import List, Optional, Tuple
 from sqlalchemy import desc, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from src.models import KBArticle, KBArticleStatus, Tag, VisibilityLevel
+from src.models import KBArticle, KBArticleStatus, Tag, User, VisibilityLevel
+from src.services.knowledge_access import article_access_filter
 
 
 class KBArticleRepository:
@@ -53,10 +54,13 @@ class KBArticleRepository:
         skip: int = 0,
         limit: int = 50,
         sort_by: str = "updated_at",
+        actor: Optional[User] = None,
     ) -> Tuple[List[KBArticle], int]:
         stmt = select(KBArticle).where(
             KBArticle.organization_id == organization_id, KBArticle.deleted_at.is_(None)
         )
+
+        stmt = stmt.where(article_access_filter(actor))
 
         if category_id:
             stmt = stmt.where(KBArticle.category_id == category_id)
