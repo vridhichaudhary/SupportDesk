@@ -124,7 +124,14 @@ Do not start continuous Celery polling against a free Redis quota. The hosted jo
 execution strategy, durable document storage, observability service and free host
 deployment still need to be implemented and verified before deployment is complete.
 
-## Next manual gate: Langfuse project credentials
+## Langfuse: completed
+
+Project credentials authenticated and the metadata-only tracing integration is
+implemented. Live embedding success and generation failures were exported and
+read back with content exclusion verified. See [observability results](LLM_OBSERVABILITY_RESULTS.md)
+for scope, test evidence and current Gemini availability limitations.
+
+### Setup reference
 
 Create a Langfuse Cloud account and a project named `supportdesk-ai`. Select the
 Hobby plan, which currently requires no credit card and includes 50,000 units per
@@ -142,6 +149,34 @@ LANGFUSE_BASE_URL=https://cloud.langfuse.com
 Use the host matching the region selected in your account: the example is EU;
 US uses `https://us.cloud.langfuse.com`. See [official credential and region
 documentation](https://langfuse.com/docs/api-and-data-platform/features/cli).
-Never paste keys in chat or commit `.env`. After saving, tell the assistant
-**done**. Authentication and a synthetic trace must be verified before reporting
-observability as working. No Langfuse integration or trace has been verified yet.
+Never paste keys in chat or commit `.env`. Set `LANGFUSE_ENABLED=true` to enable
+the integration and optionally `LANGFUSE_SAMPLE_RATE=0.1` to sample 10% of calls.
+
+## Next manual gate: private file storage
+
+The current backend saves uploaded documents locally. A free host with ephemeral
+disk cannot preserve those uploads across restarts. Use Supabase Storage for
+durable private files; Prisma remains the application database. Supabase supplies
+a database as part of its project, but SupportDesk will not migrate to it.
+
+1. Create a project on the Free plan in the [Supabase dashboard](https://supabase.com/dashboard).
+2. In Storage, create a bucket named `supportdesk-documents`. Keep **Public bucket
+   off** and do not add public access policies.
+3. Copy the project's HTTPS API URL from its API/connection settings.
+4. In Settings → API Keys, create/copy a backend **secret key** (`sb_secret_...`).
+   Use the secret key rather than the publishable/anonymous key.
+5. Save these values in the ignored backend `.env`:
+
+   ```dotenv
+   SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+   SUPABASE_SECRET_KEY=sb_secret_YOUR_SECRET_KEY
+   SUPABASE_STORAGE_BUCKET=supportdesk-documents
+   ```
+
+6. Tell the assistant **done** without sharing the credentials. The next check will
+   verify the bucket is private, then implement and test the storage adapter.
+
+Supabase currently includes [1 GB free file storage](https://supabase.com/docs/guides/storage/pricing).
+See [private bucket behavior](https://supabase.com/docs/guides/storage/buckets/fundamentals)
+and [backend secret keys](https://supabase.com/docs/guides/getting-started/api-keys).
+These variables do not change storage behavior until the adapter is implemented.

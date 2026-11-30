@@ -285,7 +285,8 @@ def test_copilot_draft_excludes_internal_notes(db_session: Session):
 
     captured_prompt = None
 
-    def fake_generate(prompt):
+    def fake_generate(prompt, *, request_options):
+        assert request_options == {"timeout": 30, "retry": None}
         nonlocal captured_prompt
         captured_prompt = prompt
         mock_resp = MagicMock()
@@ -401,7 +402,8 @@ def test_copilot_draft_prompt_injection_safety(db_session: Session):
 
     captured_prompt = None
 
-    def fake_generate(prompt):
+    def fake_generate(prompt, *, request_options):
+        assert request_options == {"timeout": 30, "retry": None}
         nonlocal captured_prompt
         captured_prompt = prompt
         mock_resp = MagicMock()

@@ -7,6 +7,7 @@ import structlog
 
 from src.core.config import settings
 from src.core.exceptions import ServiceUnavailableException
+from src.services.ai_observability import observe_ai_call
 
 logger = structlog.get_logger()
 
@@ -39,7 +40,12 @@ class GeminiEmbeddingProvider(EmbeddingProvider):
             # For 768-dim pgvector column compatibility
             if "embedding-001" in self.model_name or "embedding-2" in self.model_name:
                 kwargs["output_dimensionality"] = 768
-            response = genai.embed_content(**kwargs)
+            response = observe_ai_call(
+                "knowledge_embedding",
+                self.model_name,
+                lambda: genai.embed_content(**kwargs),
+                kind="embedding",
+            )
             return validate_embedding(response["embedding"])
         except Exception as e:
             logger.error("Gemini embedding generation failed", error_type=type(e).__name__)
@@ -52,7 +58,12 @@ class GeminiEmbeddingProvider(EmbeddingProvider):
             kwargs = {"model": self.model_name, "content": texts, "task_type": task_type}
             if "embedding-001" in self.model_name or "embedding-2" in self.model_name:
                 kwargs["output_dimensionality"] = 768
-            response = genai.embed_content(**kwargs)
+            response = observe_ai_call(
+                "knowledge_embedding_batch",
+                self.model_name,
+                lambda: genai.embed_content(**kwargs),
+                kind="embedding",
+            )
             embeddings = response.get("embedding", [])
             if len(embeddings) != len(texts):
                 raise ValueError("Embedding batch size mismatch")

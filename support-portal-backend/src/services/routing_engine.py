@@ -38,6 +38,7 @@ from src.models import (
     UserRole,
     WorkflowExecution,
 )
+from src.services.ai_observability import observe_ai_call
 
 logger = structlog.get_logger()
 
@@ -98,7 +99,13 @@ Return this exact JSON schema, with no extra text:
 }}
 """
         try:
-            response = self.model.generate_content(prompt)
+            response = observe_ai_call(
+                "ticket_classification",
+                self.model_version,
+                lambda: self.model.generate_content(
+                    prompt, request_options={"timeout": 30, "retry": None}
+                ),
+            )
             text = (getattr(response, "text", "") or "").strip()
             # Strip any markdown code fences
             if "```" in text:
@@ -119,9 +126,7 @@ Return this exact JSON schema, with no extra text:
             if raw_category in valid_categories:
                 category = raw_category
             else:
-                logger.warning(
-                    "Invalid category from AI model; using GENERAL", raw_category=raw_category
-                )
+                logger.warning("Invalid category from AI model; using GENERAL")
                 category = TicketCategory.GENERAL.name
 
             # Validate and normalize priority
@@ -130,9 +135,7 @@ Return this exact JSON schema, with no extra text:
             if raw_priority in valid_priorities:
                 priority = raw_priority
             else:
-                logger.warning(
-                    "Invalid priority from AI model; using MEDIUM", raw_priority=raw_priority
-                )
+                logger.warning("Invalid priority from AI model; using MEDIUM")
                 priority = TicketPriority.MEDIUM.name
 
             # Validate confidence
@@ -163,7 +166,10 @@ Return this exact JSON schema, with no extra text:
                 "is_fallback": False,
             }
         except Exception as e:
-            logger.error("Gemini classification failed or returned invalid output", error=str(e))
+            logger.error(
+                "Gemini classification failed or returned invalid output",
+                error_type=type(e).__name__,
+            )
             return self._default_classification(
                 reason=f"AI classification error ({type(e).__name__}) — defaulting to GENERAL/MEDIUM."
             )

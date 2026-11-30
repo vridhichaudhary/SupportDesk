@@ -34,6 +34,7 @@ from src.models import (
     User,
 )
 from src.repositories.thread import thread_repository
+from src.services.ai_observability import observe_ai_call
 from src.services.retrieval import retrieval_service
 
 logger = structlog.get_logger()
@@ -206,7 +207,14 @@ Draft Customer Reply:"""
 
         # 7. Generate model response with error and malformed output handling
         try:
-            response = self.model.generate_content(prompt)
+            response = observe_ai_call(
+                "ticket_draft",
+                self.model_name,
+                lambda: self.model.generate_content(
+                    prompt, request_options={"timeout": 30, "retry": None}
+                ),
+                organization_id=actor.organization_id,
+            )
             raw_text = getattr(response, "text", None)
             if not raw_text or not raw_text.strip():
                 logger.warning(
@@ -218,7 +226,11 @@ Draft Customer Reply:"""
                 draft_text = raw_text.strip()
             latency_ms = max(round((time.perf_counter() - t0) * 1000, 2), 0.01)
         except Exception as e:
-            logger.error("Gemini Copilot generation failed", error=str(e), ticket_id=str(ticket.id))
+            logger.error(
+                "Gemini Copilot generation failed",
+                error_type=type(e).__name__,
+                ticket_id=str(ticket.id),
+            )
             draft_text = escalation_fallback
             citations = []
             latency_ms = max(round((time.perf_counter() - t0) * 1000, 2), 0.01)

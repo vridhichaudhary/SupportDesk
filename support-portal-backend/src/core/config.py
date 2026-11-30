@@ -65,6 +65,11 @@ class Settings(BaseSettings):
     SENTRY_DSN: Optional[str] = None
     SENTRY_TRACES_SAMPLE_RATE: float = 0.1  # 10% of requests traced
     ENABLE_METRICS: bool = True  # Expose /metrics endpoint
+    LANGFUSE_ENABLED: bool = False
+    LANGFUSE_PUBLIC_KEY: Optional[str] = None
+    LANGFUSE_SECRET_KEY: Optional[str] = None
+    LANGFUSE_BASE_URL: str = "https://cloud.langfuse.com"
+    LANGFUSE_SAMPLE_RATE: float = Field(default=0.1, ge=0, le=1)
 
     # Security
     ALLOWED_HOSTS: str | List[str] = Field(default=["*"])

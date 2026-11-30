@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from src.core.config import settings
 from src.core.exceptions import ValidationException
 from src.models import AIChatMessage, AIChatSession, User
+from src.services.ai_observability import observe_ai_call
 from src.services.retrieval import retrieval_service
 
 logger = structlog.get_logger()
@@ -149,7 +150,14 @@ User Question: {query}
 Answer:"""
 
         try:
-            response = self.model.generate_content(prompt)
+            response = observe_ai_call(
+                "knowledge_answer",
+                self.model_name,
+                lambda: self.model.generate_content(
+                    prompt, request_options={"timeout": 30, "retry": None}
+                ),
+                organization_id=user.organization_id,
+            )
             answer_text = response.text
         except Exception as e:
             logger.error("Gemini generation failed", error_type=type(e).__name__)

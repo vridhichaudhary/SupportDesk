@@ -77,9 +77,13 @@ async def lifespan(app: FastAPI):
                 f"Production requires a reachable Redis instance for security and nonce replay protection, but ping failed: {type(exc).__name__}"
             ) from exc
 
-    yield
-    # Shutdown
-    logger.info("Application shutting down")
+    try:
+        yield
+    finally:
+        from src.services.ai_observability import shutdown_observability
+
+        shutdown_observability()
+        logger.info("Application shutting down")
 
 
 def create_app() -> FastAPI:
