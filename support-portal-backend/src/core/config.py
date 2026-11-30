@@ -44,6 +44,9 @@ class Settings(BaseSettings):
 
     # Database
     DATABASE_URL: str = "postgresql://postgres:postgrespassword@localhost:5433/supportdesk"
+    DIRECT_URL: Optional[str] = Field(
+        default=None, description="Direct PostgreSQL connection used only by migrations"
+    )
     DATABASE_POOL_SIZE: int = 5
     DATABASE_MAX_OVERFLOW: int = 10
 
@@ -70,7 +73,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    @field_validator("DATABASE_URL", mode="before")
+    @field_validator("DATABASE_URL", "DIRECT_URL", mode="before")
     @classmethod
     def normalize_database_url(cls, v: str) -> str:
         if isinstance(v, str) and v.startswith("postgres://"):

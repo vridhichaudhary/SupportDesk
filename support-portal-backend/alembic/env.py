@@ -1,3 +1,5 @@
+import os
+import sys
 from logging.config import fileConfig
 
 from sqlalchemy import engine_from_config, pool
@@ -13,18 +15,19 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-import os
-import sys
-
 # Add the root directory to the python path so we can import src
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from src.core.config import settings
-from src.models import Base
+from src.core.config import settings  # noqa: E402
+from src.models import Base  # noqa: E402
 
 target_metadata = Base.metadata
 
-config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+# Migrations need a direct connection rather than a transaction pooler. Escape
+# percent signs for ConfigParser (e.g. URL-encoded database passwords).
+config.set_main_option(
+    "sqlalchemy.url", (settings.DIRECT_URL or settings.DATABASE_URL).replace("%", "%%")
+)
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:
