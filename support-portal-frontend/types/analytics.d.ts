@@ -1,0 +1,30 @@
+export interface SupportOverview {
+  scope: "workspace" | "personal";
+  days: number;
+  timezone: "UTC";
+  period_start: string;
+  period_end: string;
+  total_tickets: number;
+  open_tickets: number;
+  resolved_tickets: number;
+  unassigned_tickets: number;
+  current_sla_breaches: number;
+  sla_due_soon: number;
+  sla_eligible_resolutions: number;
+  sla_met_resolutions: number;
+  sla_compliance_percent: number | null;
+  avg_resolution_time_hours: number | null;
+  avg_first_response_minutes: number | null;
+  first_response_sample_size: number;
+  ai_assisted_resolutions: number;
+  ai_assisted_resolution_rate_percent: number | null;
+  csat_score: number | null;
+  csat_sample_size: number;
+  trends: { date: string; created: number; resolved: number; volume: number }[];
+  priority_distribution: { name: string; value: number }[];
+  category_distribution: { name: string; value: number }[];
+  team_workload: { id: string | null; name: string; count: number }[];
+  agent_workload: { id: string | null; name: string; count: number }[];
+  recent_activity: { id: string; ticket_id: string; ticket_number: string; subject: string; event_type: string; created_at: string }[];
+  sla_watchlist: { id: string; ticket_number: string; subject: string; priority: string; sla_due_at: string; breached: boolean }[];
+}

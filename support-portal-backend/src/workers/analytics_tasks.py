@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import structlog
 
@@ -21,24 +21,37 @@ def aggregate_daily_analytics_task():
         orgs = db.query(Organization).all()
         today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
 
+        snapshot_date = today - timedelta(days=1)
+        period_end = today - timedelta(microseconds=1)
+
         for org in orgs:
             # Reusing the service for the 1 day scope
-            exec_data = analytics_service.get_executive_dashboard(db, org.id, days=1)  # type: ignore[arg-type]
+            exec_data = analytics_service.get_executive_dashboard(db, org.id, days=1, now=period_end)  # type: ignore[arg-type]
 
             snapshot = AnalyticsSnapshot(
                 organization_id=org.id,
-                date=today,
+                date=snapshot_date,
                 total_tickets=exec_data["total_tickets"],
                 open_tickets=exec_data["open_tickets"],
                 resolved_tickets=exec_data["resolved_tickets"],
-                avg_resolution_time_minutes=int(exec_data["avg_resolution_time_hours"] * 60),
+                avg_resolution_time_minutes=(
+                    int(exec_data["avg_resolution_time_hours"] * 60)
+                    if exec_data["avg_resolution_time_hours"] is not None
+                    else None
+                ),
+                avg_first_response_time_minutes=(
+                    int(exec_data["avg_first_response_minutes"])
+                    if exec_data.get("avg_first_response_minutes") is not None
+                    else None
+                ),
+                metrics_json=exec_data,
                 sla_compliance_percent=exec_data["sla_compliance_percent"],
                 ai_resolution_rate_percent=exec_data["ai_resolution_rate_percent"],
             )
 
             # Upsert logic (delete existing if rerun)
             db.query(AnalyticsSnapshot).filter(
-                AnalyticsSnapshot.organization_id == org.id, AnalyticsSnapshot.date == today
+                AnalyticsSnapshot.organization_id == org.id, AnalyticsSnapshot.date == snapshot_date
             ).delete()
 
             db.add(snapshot)
