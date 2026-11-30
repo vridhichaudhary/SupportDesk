@@ -27,6 +27,7 @@ def get_redis_pool() -> redis.ConnectionPool:
             socket_timeout=3.0,
             socket_connect_timeout=3.0,
             max_connections=20,
+            **({"ssl_cert_reqs": "required"} if settings.REDIS_URL.startswith("rediss://") else {}),
         )
     return _redis_pool
 

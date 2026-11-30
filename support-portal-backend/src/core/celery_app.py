@@ -1,9 +1,12 @@
 import os
+import ssl
 
 import sentry_sdk
 from celery import Celery
 from celery.schedules import crontab
 from sentry_sdk.integrations.celery import CeleryIntegration
+
+from src.core.config import settings
 
 sentry_dsn = os.getenv("SENTRY_DSN")
 if sentry_dsn:
@@ -16,8 +19,9 @@ if sentry_dsn:
 # Check if we're running tests to avoid starting up a real worker against a broken Redis during CI
 is_testing = os.getenv("TESTING", "0") == "1"
 
-# We use the same Redis instance as RBAC caching, but use db=1 for Celery to isolate it
-redis_url = os.getenv("REDIS_URL", "redis://localhost:6379/1")
+# Use the same validated configuration as the API, including local .env files.
+# Upstash supports database 0; do not silently switch to another logical database.
+redis_url = settings.REDIS_URL
 
 # Initialize Celery
 celery_app = Celery(
@@ -60,6 +64,13 @@ celery_app.conf.update(
         },
     },
 )
+
+if redis_url.startswith("rediss://"):
+    # Celery requires explicit SSL configuration for both Redis transports.
+    celery_app.conf.update(
+        broker_use_ssl={"ssl_cert_reqs": ssl.CERT_REQUIRED},
+        redis_backend_use_ssl={"ssl_cert_reqs": ssl.CERT_REQUIRED},
+    )
 
 if is_testing:
     celery_app.conf.update(

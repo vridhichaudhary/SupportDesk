@@ -61,16 +61,48 @@ It does not compare every constraint/default or prove every application feature.
 The destructive one-off rebuild is deliberately not part of normal startup or
 deployment commands. Future changes must use additive migrations.
 
-## Gemini: partially verified
+## Gemini: connectivity verified
 
 The configured embedding endpoint returned HTTP 200 with a valid, nonzero,
 finite 768-dimensional vector from synthetic input. Text generation with the
-configured `gemini-3.8-flash` model returned HTTP 503 UNAVAILABLE; one subsequent
-attempt timed out. Successful text generation, ticket classification, draft
-quality and end-to-end RAG are therefore not yet verified. No model substitution
-or billing upgrade was made. Keep the API key private and use synthetic test data.
+configured `gemini-3.8-flash` model initially returned HTTP 503 UNAVAILABLE; one
+subsequent attempt timed out. A later call through the application's current
+Google generative AI SDK succeeded and returned text (109 total tokens). Model
+metadata also confirmed support for `generateContent`. No model substitution or
+billing upgrade was made. These are connectivity checks, not evaluation of ticket
+classification, draft quality or end-to-end RAG. Keep the API key private and use
+synthetic test data.
 
-## Next manual gate: Redis
+## Redis: completed
+
+Upstash authenticated successfully over TLS with certificate validation. An
+isolated 30-second key passed write, read and TTL checks and was deleted. The API
+was then exercised with both real Prisma and real Upstash dependencies:
+
+- `/ready` returned 200 with healthy database/Redis and worker status `not_checked`.
+- Signup, authenticated profile, ticket create/read/list, analytics, login and
+  logout passed. The real permission cache was populated with a valid expiry.
+- Synthetic application data was rolled back, and the synthetic user's Redis
+  permission cache was deleted. Email and queue dispatch remained stubbed.
+- Celery's configured result backend also passed a TLS PING; no worker, Beat
+  scheduler, or background task was started or verified.
+
+Celery now uses the same validated `.env` configuration as the API instead of
+silently falling back to localhost. Both Celery Redis transports and the API Redis
+pool require certificate verification for `rediss://` URLs. Health failures log
+exception types without exposing connection strings.
+
+Set `CELERY_HEALTH_CHECK_ENABLED=false` when no worker is deployed. This setting
+was saved locally; it avoids publishing worker-inspection messages during every
+readiness request and explicitly reports worker status as `not_checked`. It does
+not disable task dispatch, execute queued jobs, or replace the future durable job
+execution design. Normal installations retain the existing enabled default.
+
+Regression verification: **234 passed, 1 skipped**, including dotenv/TLS transport
+configuration, disabled-probe behavior, and credential-safe health logging. Ruff
+passed for all changed Python files; Black formatted them.
+
+### Setup reference
 
 Use an existing free Redis database if available. Otherwise:
 
@@ -85,10 +117,31 @@ Use an existing free Redis database if available. Otherwise:
    REDIS_URL=rediss://default:YOUR_PASSWORD@YOUR_ENDPOINT:YOUR_PORT
    ```
 
-5. Tell the assistant **done**, without pasting the secret. The next check will
-   verify TLS connectivity and a short-lived isolated key.
+5. Verify TLS connectivity and a short-lived isolated key before deploying.
 
 See [Upstash setup documentation](https://upstash.com/docs/redis/overall/getstarted).
 Do not start continuous Celery polling against a free Redis quota. The hosted job
 execution strategy, durable document storage, observability service and free host
 deployment still need to be implemented and verified before deployment is complete.
+
+## Next manual gate: Langfuse project credentials
+
+Create a Langfuse Cloud account and a project named `supportdesk-ai`. Select the
+Hobby plan, which currently requires no credit card and includes 50,000 units per
+month with 30 days of data access. See [current pricing](https://langfuse.com/pricing).
+
+In the project, open Settings → API Keys and create project credentials. Save
+these values in the ignored backend `.env`:
+
+```dotenv
+LANGFUSE_PUBLIC_KEY=pk-lf-YOUR_PUBLIC_KEY
+LANGFUSE_SECRET_KEY=sk-lf-YOUR_SECRET_KEY
+LANGFUSE_BASE_URL=https://cloud.langfuse.com
+```
+
+Use the host matching the region selected in your account: the example is EU;
+US uses `https://us.cloud.langfuse.com`. See [official credential and region
+documentation](https://langfuse.com/docs/api-and-data-platform/features/cli).
+Never paste keys in chat or commit `.env`. After saving, tell the assistant
+**done**. Authentication and a synthetic trace must be verified before reporting
+observability as working. No Langfuse integration or trace has been verified yet.

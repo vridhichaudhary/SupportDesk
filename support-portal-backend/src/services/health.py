@@ -156,7 +156,7 @@ class HealthService:
             db.execute(text("SELECT 1"))
             return "healthy"
         except Exception as exc:
-            logger.warning("Database health check failed", error=str(exc))
+            logger.warning("Database health check failed", error_type=type(exc).__name__)
             return "unhealthy"
 
     def _ping_redis(self, redis_client: redis_lib.Redis) -> str:
@@ -164,10 +164,12 @@ class HealthService:
             redis_client.ping()
             return "healthy"
         except Exception as exc:
-            logger.warning("Redis health check failed", error=str(exc))
+            logger.warning("Redis health check failed", error_type=type(exc).__name__)
             return "unhealthy"
 
     def _ping_celery(self) -> str:
+        if not settings.CELERY_HEALTH_CHECK_ENABLED:
+            return "not_checked"
         try:
             # Send a ping task to celery workers (with a timeout)
             # If there are no workers, this will return empty dict
@@ -177,7 +179,7 @@ class HealthService:
                 return "unhealthy"
             return "healthy"
         except Exception as exc:
-            logger.warning("Celery health check failed", error=str(exc))
+            logger.warning("Celery health check failed", error_type=type(exc).__name__)
             return "unhealthy"
 
 

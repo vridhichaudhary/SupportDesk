@@ -52,6 +52,10 @@ class Settings(BaseSettings):
 
     # Redis
     REDIS_URL: str = "redis://localhost:6379/0"
+    CELERY_HEALTH_CHECK_ENABLED: bool = Field(
+        default=True,
+        description="Probe Celery workers during readiness; disable when no worker is deployed",
+    )
     ALLOW_IN_MEMORY_OAUTH_NONCE_FALLBACK: bool = Field(
         default=False,
         description="Allow process-local in-memory nonce fallback strictly in development/testing. Hard-disabled in production.",
