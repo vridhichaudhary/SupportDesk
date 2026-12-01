@@ -23,7 +23,11 @@ class TicketThreadRepository(BaseRepository[TicketThread, ThreadCreate, ThreadUp
         return db_obj
 
     def get_for_ticket(
-        self, db: Session, ticket_id: uuid.UUID, include_internal: bool = False
+        self,
+        db: Session,
+        ticket_id: uuid.UUID,
+        include_internal: bool = False,
+        limit: int | None = None,
     ) -> List[TicketThread]:
         """
         Retrieves all threads for a ticket chronologically.
@@ -34,6 +38,11 @@ class TicketThreadRepository(BaseRepository[TicketThread, ThreadCreate, ThreadUp
         if not include_internal:
             query = query.where(self.model.thread_type != ThreadType.INTERNAL_NOTE)
 
+        if limit is not None:
+            if not 1 <= limit <= 100:
+                raise ValueError("Thread limit must be between 1 and 100")
+            query = query.order_by(self.model.created_at.desc(), self.model.id.desc()).limit(limit)
+            return list(reversed(db.execute(query).scalars().all()))
         query = query.order_by(self.model.created_at.asc())
         return list(db.execute(query).scalars().all())
 

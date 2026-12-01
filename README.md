@@ -49,7 +49,7 @@ and provider quotas apply; this is not an always-on production SLA.
 
 ## Current verification
 
-Backend regression suite: **278 passed, 1 skipped**. Frontend lint passes; the
+Backend regression suite: **304 passed, 1 skipped**. Frontend lint passes; the
 latest production build generated 34 pages using Webpack in the local sandbox.
 Tests use isolated SQLite databases and mocked external providers. Separate live
 Prisma/Redis API checks and Supabase/Gemini ingestion checks are documented below.
@@ -59,6 +59,7 @@ Prisma/Redis API checks and Supabase/Gemini ingestion checks are documented belo
 - [Document execution results](docs/upgrade/DOCUMENT_PROCESSING_RESULTS.md)
 - [LLM observability results](docs/upgrade/LLM_OBSERVABILITY_RESULTS.md)
 - [Shared Gemini provider results](docs/upgrade/GEMINI_PROVIDER_RESULTS.md)
+- [Draft validation results](docs/upgrade/DRAFT_VALIDATION_RESULTS.md)
 
 A passing test suite or deployed endpoint does not prove every hosted workflow.
 The manual hosted document upload-to-completion check is still awaiting a result.

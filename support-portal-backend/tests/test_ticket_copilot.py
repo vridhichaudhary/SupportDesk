@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from src.core.config import settings
 from src.models import (
+    ActionType,
     AISuggestion,
     AuditLog,
     Customer,
@@ -581,6 +582,9 @@ def test_copilot_api_endpoints_via_testclient(client: TestClient, db_session: Se
                 assert draft_res.status_code == 200, draft_res.text
                 draft_data = draft_res.json()
                 assert draft_data["ticket_id"] == ticket_id
+                assert draft_data["outcome"] == "draft_ready"
+                assert draft_data["citation_validation"] == "passed"
+                assert draft_data["reason"] is None
                 assert "VPN client" in draft_data["draft_reply"]
                 suggestion_id = draft_data["suggestion_id"]
 
@@ -735,6 +739,7 @@ def test_e2e_complete_copilot_to_customer_conversation_flow(
                     .filter(
                         AuditLog.entity_id == uuid.UUID(suggestion_id),
                         AuditLog.entity_type == "AISuggestion",
+                        AuditLog.action_type == ActionType.UPDATE,
                     )
                     .first()
                 )
@@ -1001,3 +1006,176 @@ def _api_customer_id(db, headers):
     db.add(customer)
     db.commit()
     return str(customer.id)
+
+
+@pytest.mark.parametrize(
+    "reply,reason",
+    [
+        ("Invented policy [9].", "invalid_citations"),
+        ("A factual answer with no citations.", "missing_citations"),
+        ("Two sources [1, 2].", "invalid_citations"),
+        ("", "invalid_response"),
+    ],
+)
+def test_draft_rejects_unverified_references_and_persists_safe_outcome(db_session, reply, reason):
+    org, agent = _setup_org_and_agent(db_session)
+    ticket = _setup_ticket(db_session, org, agent)
+    service = TicketCopilotService()
+    service.model = MagicMock()
+    service.model.generate_content.return_value.text = reply
+    sources = [
+        {
+            "title": "Source",
+            "content": "Reset your password.",
+            "source_type": "DOCUMENT",
+            "similarity": 0.9,
+        }
+    ]
+    with patch("src.services.ticket_copilot.retrieval_service.search", return_value=sources):
+        result = service.generate_draft(db_session, ticket.id, agent)
+    assert result["outcome"] == "escalated"
+    assert result["reason"] == reason
+    assert result["citation_validation"] == "failed"
+    assert result["evidence_found"] is False
+    assert result["citations"] == [] and result["retrieval_match_score"] == 0
+    assert "Invented policy" not in result["draft_reply"]
+    suggestion = db_session.get(AISuggestion, result["suggestion_id"])
+    assert suggestion.citations_json == []
+    audit = db_session.query(AuditLog).filter(AuditLog.entity_id == suggestion.id).one()
+    assert audit.changes_json["reason"] == reason
+    assert "draft_reply" not in audit.changes_json
+
+
+def test_draft_only_returns_cited_source_and_uses_its_match_score(db_session):
+    org, agent = _setup_org_and_agent(db_session)
+    ticket = _setup_ticket(db_session, org, agent)
+    service = TicketCopilotService()
+    service.model = MagicMock()
+    service.model.generate_content.return_value.text = "Use the reset link [2]."
+    sources = [
+        {"title": "Unused", "content": "Other.", "source_type": "DOCUMENT", "similarity": 0.99},
+        {
+            "title": "Cited",
+            "content": "Use reset link.",
+            "source_type": "DOCUMENT",
+            "similarity": 0.62,
+        },
+    ]
+    with patch("src.services.ticket_copilot.retrieval_service.search", return_value=sources):
+        result = service.generate_draft(db_session, ticket.id, agent)
+    assert result["outcome"] == "draft_ready"
+    assert result["citation_validation"] == "passed"
+    assert [c["ref_id"] for c in result["citations"]] == [2]
+    assert result["retrieval_match_score"] == 62
+    assert result["sources_count"] == 2
+
+
+@pytest.mark.parametrize("stage", ["retrieval", "generation"])
+def test_draft_external_failure_has_distinct_outcome_without_false_evidence(db_session, stage):
+    org, agent = _setup_org_and_agent(db_session)
+    ticket = _setup_ticket(db_session, org, agent)
+    service = TicketCopilotService()
+    service.model = MagicMock()
+    service.model.generate_content.side_effect = TimeoutError("private upstream content")
+    with patch("src.services.ticket_copilot.retrieval_service.search") as search:
+        if stage == "retrieval":
+            search.side_effect = TimeoutError("private upstream content")
+        else:
+            search.return_value = [
+                {"title": "Source", "content": "Text", "source_type": "DOCUMENT"}
+            ]
+        result = service.generate_draft(db_session, ticket.id, agent)
+    assert result["outcome"] == "unavailable"
+    assert result["reason"] == (
+        "retrieval_unavailable" if stage == "retrieval" else "provider_unavailable"
+    )
+    assert result["citations"] == [] and result["evidence_found"] is False
+    assert "private upstream content" not in str(result)
+    assert "insufficient documentation" not in result["draft_reply"]
+    if stage == "retrieval":
+        service.model.generate_content.assert_not_called()
+
+
+def test_unconfigured_draft_does_not_spend_query_embedding_call(db_session):
+    org, agent = _setup_org_and_agent(db_session)
+    ticket = _setup_ticket(db_session, org, agent)
+    service = TicketCopilotService()
+    service.model = None
+    with patch("src.services.ticket_copilot.retrieval_service.search") as search:
+        result = service.generate_draft(db_session, ticket.id, agent)
+    search.assert_not_called()
+    assert result["reason"] == "unconfigured"
+    assert result["citation_validation"] == "not_run"
+
+
+def test_draft_context_is_bounded_and_retains_latest_public_messages(db_session):
+    from datetime import timedelta
+
+    org, agent = _setup_org_and_agent(db_session)
+    ticket = _setup_ticket(db_session, org, agent, body="B" * 6000 + "OMITTED_BODY_TAIL")
+    now = datetime.now(timezone.utc)
+    for i in range(12):
+        db_session.add(
+            TicketThread(
+                id=uuid.uuid4(),
+                ticket_id=ticket.id,
+                sender_customer_id=ticket.customer_id,
+                thread_type=ThreadType.CUSTOMER_REPLY,
+                body=f"PUBLIC_{i:02}_" + "H" * 2000,
+                created_at=now + timedelta(seconds=i),
+            )
+        )
+    db_session.add(
+        TicketThread(
+            id=uuid.uuid4(),
+            ticket_id=ticket.id,
+            sender_user_id=agent.id,
+            thread_type=ThreadType.INTERNAL_NOTE,
+            body="INTERNAL_WORKFLOW_SECRET",
+            created_at=now + timedelta(seconds=20),
+        )
+    )
+    db_session.flush()
+    service = TicketCopilotService()
+    service.model = MagicMock()
+    service.model.generate_content.return_value.text = "Use source instructions [1]."
+    sources = [
+        {
+            "title": "Source",
+            "content": "S" * 2000 + "OMITTED_SOURCE_TAIL",
+            "source_type": "DOCUMENT",
+        }
+    ] * 5
+    with patch(
+        "src.services.ticket_copilot.retrieval_service.search", return_value=sources
+    ) as search:
+        result = service.generate_draft(db_session, ticket.id, agent)
+    prompt = service.model.generate_content.call_args.args[0]
+    assert len(prompt) < 30000
+    assert "PUBLIC_00_" not in prompt and "PUBLIC_01_" not in prompt
+    assert prompt.index("PUBLIC_02_") < prompt.index("PUBLIC_11_")
+    assert not any(
+        s in prompt
+        for s in ("OMITTED_BODY_TAIL", "OMITTED_SOURCE_TAIL", "INTERNAL_WORKFLOW_SECRET")
+    )
+    assert len(search.call_args.kwargs["query"]) <= 500
+    assert result["context_truncated"] is True
+    service.model.generate_content.assert_called_once()
+
+
+def test_draft_database_failure_returns_unavailable_without_false_audit(db_session):
+    from sqlalchemy.exc import OperationalError
+
+    from src.core.exceptions import ServiceUnavailableException
+
+    org, agent = _setup_org_and_agent(db_session)
+    ticket = _setup_ticket(db_session, org, agent)
+    service = TicketCopilotService()
+    service.model = MagicMock()
+    failure = OperationalError("private statement", {}, Exception("private connection detail"))
+    with patch("src.services.ticket_copilot.retrieval_service.search", side_effect=failure):
+        with pytest.raises(ServiceUnavailableException) as error:
+            service.generate_draft(db_session, ticket.id, agent)
+    assert "private" not in str(error.value)
+    assert db_session.query(AISuggestion).filter(AISuggestion.ticket_id == ticket.id).count() == 0
+    service.model.generate_content.assert_not_called()

@@ -31,6 +31,17 @@ import {
 
 // ─── Badges ────────────────────────────────────────────────────────────────
 
+const DRAFT_REASONS = {
+  unconfigured: "AI drafting is currently unavailable. Review this ticket manually.",
+  no_evidence: "No accessible knowledge sources were found. Ask a specialist for help.",
+  retrieval_unavailable: "Knowledge search is temporarily unavailable. Try again later or review manually.",
+  provider_unavailable: "The AI provider could not complete this draft. Try again later or review manually.",
+  invalid_response: "The AI response was incomplete or unusable. It was replaced with an escalation recommendation.",
+  missing_citations: "The AI response had no source references. It was replaced with an escalation recommendation.",
+  invalid_citations: "The AI response cited an unavailable or invalid source. It was replaced with an escalation recommendation.",
+  model_escalation: "The AI could not resolve this inquiry from the available sources. Ask a specialist for help.",
+};
+
 const STATUS_STYLES = {
   NEW: "bg-sky-50 text-sky-700 border-sky-100",
   OPEN: "bg-blue-50 text-blue-700 border-blue-100",
@@ -274,6 +285,16 @@ export default function TicketDetailPage() {
   const [copilotDraft, setCopilotDraft] = useState(null);
   const [copilotError, setCopilotError] = useState(null);
   const [showCitations, setShowCitations] = useState(false);
+  const copilotRequestRef = useRef(0);
+
+  useEffect(() => {
+    copilotRequestRef.current += 1;
+    setCopilotDraft(null);
+    setCopilotError(null);
+    setCopilotLoading(false);
+    setShowCitations(false);
+    return () => { copilotRequestRef.current += 1; };
+  }, [id]);
 
   const threadEndRef = useRef(null);
 
@@ -305,19 +326,22 @@ export default function TicketDetailPage() {
   }, [thread]);
 
   async function handleGenerateDraft() {
+    const requestId = ++copilotRequestRef.current;
     setCopilotLoading(true);
     setCopilotError(null);
     try {
       const res = await axiosInstance.post(`/tickets/${id}/copilot-draft`);
       const data = res.data?.data ?? res.data;
+      if (requestId !== copilotRequestRef.current || String(data.ticket_id) !== String(id)) return;
       setCopilotDraft(data);
       setShowCitations(false);
     } catch (err) {
+      if (requestId !== copilotRequestRef.current) return;
       setCopilotError(
         err.response?.data?.detail || "Failed to generate AI Copilot draft. Please try again."
       );
     } finally {
-      setCopilotLoading(false);
+      if (requestId === copilotRequestRef.current) setCopilotLoading(false);
     }
   }
 
@@ -579,7 +603,7 @@ export default function TicketDetailPage() {
                     ) : (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
                         <AlertCircle className="w-3 h-3" />
-                        Escalation Recommended
+                        {copilotDraft.outcome === "unavailable" ? "Draft Unavailable" : "Escalation Recommended"}
                       </span>
                     )}
                     <span className="text-[10px] text-stone-400 font-mono">
@@ -607,6 +631,23 @@ export default function TicketDetailPage() {
                     </button>
                   </div>
                 </div>
+
+                {copilotDraft.reason && DRAFT_REASONS[copilotDraft.reason] && (
+                  <p role="status" className="text-xs text-amber-800 mb-3">
+                    {DRAFT_REASONS[copilotDraft.reason]}
+                  </p>
+                )}
+                {copilotDraft.citation_validation === "passed" && (
+                  <p className="text-xs text-stone-600 mb-3">
+                    References match the retrieved sources. Review every claim before sending;
+                    retrieval match is not a measure of answer accuracy.
+                  </p>
+                )}
+                {copilotDraft.context_truncated && (
+                  <p className="text-xs text-amber-800 mb-3">
+                    Long ticket, reply or source text was shortened. Review the full ticket and sources.
+                  </p>
+                )}
 
                 {/* Draft Body */}
                 <div className="p-3.5 rounded-lg bg-white border border-indigo-100 text-xs text-stone-800 leading-relaxed font-normal whitespace-pre-wrap shadow-xs mb-3">

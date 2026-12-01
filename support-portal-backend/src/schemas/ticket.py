@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -159,6 +159,21 @@ class TicketCopilotDraftResponse(BaseModel):
     model_name: str
     latency_ms: float
     evidence_found: bool
+    outcome: Literal["draft_ready", "escalated", "unavailable"] = "escalated"
+    reason: Optional[
+        Literal[
+            "unconfigured",
+            "no_evidence",
+            "retrieval_unavailable",
+            "provider_unavailable",
+            "invalid_response",
+            "missing_citations",
+            "invalid_citations",
+            "model_escalation",
+        ]
+    ] = None
+    citation_validation: Literal["passed", "failed", "not_run"] = "not_run"
+    context_truncated: bool = False
 
 
 class TicketCopilotActionRequest(BaseModel):
