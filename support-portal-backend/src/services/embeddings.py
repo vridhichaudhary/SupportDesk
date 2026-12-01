@@ -43,7 +43,9 @@ class GeminiEmbeddingProvider(EmbeddingProvider):
             response = observe_ai_call(
                 "knowledge_embedding",
                 self.model_name,
-                lambda: genai.embed_content(**kwargs),
+                lambda: genai.embed_content(
+                    **kwargs, request_options={"timeout": 30, "retry": None}
+                ),
                 kind="embedding",
             )
             return validate_embedding(response["embedding"])
@@ -61,7 +63,9 @@ class GeminiEmbeddingProvider(EmbeddingProvider):
             response = observe_ai_call(
                 "knowledge_embedding_batch",
                 self.model_name,
-                lambda: genai.embed_content(**kwargs),
+                lambda: genai.embed_content(
+                    **kwargs, request_options={"timeout": 30, "retry": None}
+                ),
                 kind="embedding",
             )
             embeddings = response.get("embedding", [])

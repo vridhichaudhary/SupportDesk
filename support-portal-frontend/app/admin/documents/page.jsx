@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { 
   FileText, Upload, MoreVertical, Search, Loader2, Trash2, 
@@ -28,6 +28,29 @@ export default function DocumentsHub() {
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   
+  const [processingId, setProcessingId] = useState(null);
+  const [processingMessage, setProcessingMessage] = useState("");
+  const stopProcessing = useRef(false);
+  const activeProcessing = useRef(false);
+  useEffect(() => () => { stopProcessing.current = true; }, []);
+  async function processDocument(id) {
+    if (activeProcessing.current) return;
+    activeProcessing.current = true;
+    stopProcessing.current = false;
+    setProcessingId(id); setProcessingMessage("");
+    try {
+      for (let step = 0; step < 33 && !stopProcessing.current; step++) {
+        const res = await api.post(`/documents/${id}/process`);
+        setDocuments(prev => prev.map(doc => doc.id === id ? res.data : doc));
+        if (res.data.status === 'COMPLETED') break;
+      }
+    } catch (err) {
+      const detail = err.response?.data?.error?.message || err.response?.data?.detail;
+      setProcessingMessage(typeof detail === "string" ? detail : "Processing paused. Saved progress can be resumed.");
+    }
+    finally { activeProcessing.current = false; setProcessingId(null); if (!stopProcessing.current) await fetchDocuments(); }
+  }
+
   // Auto-refresh timer for processing documents
   const [refreshTrigger, setRefreshTrigger] = useState(0);
 
@@ -37,11 +60,11 @@ export default function DocumentsHub() {
   
   // Poll if any documents are processing
   useEffect(() => {
-    const hasProcessing = documents.some(d => d.status === 'PROCESSING' || d.status === 'QUEUED' || d.status === 'UPLOADED');
+    const hasProcessing = documents.some(d => d.metadata_json?.processing_mode === 'celery' && (d.status === 'PROCESSING' || d.status === 'QUEUED' || d.status === 'UPLOADED'));
     if (hasProcessing) {
       const interval = setInterval(() => {
         setRefreshTrigger(prev => prev + 1);
-      }, 3000);
+      }, 10000);
       return () => clearInterval(interval);
     }
   }, [documents]);
@@ -50,6 +73,7 @@ export default function DocumentsHub() {
     try {
       const res = await api.get("/documents?limit=50");
       setDocuments(res.data.items);
+      setError(null);
     } catch (err) {
       setError(err);
       console.error(err);
@@ -98,6 +122,7 @@ export default function DocumentsHub() {
   return (
     <div className="flex-1 overflow-auto bg-gray-50/50">
       <div className="max-w-[1400px] mx-auto p-8 space-y-6">
+      {processingMessage && <p role="status" className="text-sm text-amber-800">{processingMessage}</p>}
         
         {/* Header */}
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -216,7 +241,14 @@ export default function DocumentsHub() {
                         </td>
                         <td className="px-6 py-4 text-right">
                           <div className="flex items-center justify-end gap-2">
-                            {(doc.status === 'FAILED' || doc.status === 'UPLOADED') && (
+                            {doc.status !== 'COMPLETED' && doc.status !== 'ARCHIVED' && doc.metadata_json?.processing_mode !== 'celery' && (
+                              <button disabled={Boolean(processingId)} onClick={() => processDocument(doc.id)} className="border rounded px-2 py-1 text-xs">
+                                {processingId === doc.id ? 'Processing…' : 'Process / resume'}
+                              </button>
+                            )}
+                            {processingId === doc.id && <button onClick={() => {stopProcessing.current = true;}}>Stop after this step</button>}
+                            {doc.metadata_json?.total_chunks != null && <span className="text-xs">{doc.metadata_json.indexed_chunks ?? 0}/{doc.metadata_json.total_chunks} indexed</span>}
+                            {(doc.status === 'FAILED' || doc.status === 'UPLOADED') && doc.metadata_json?.processing_mode === 'celery' && (
                               <button
                                 onClick={() => handleRetry(doc.id)}
                                 className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
@@ -244,6 +276,7 @@ export default function DocumentsHub() {
         </div>
       </div>
 
+      <p className="text-xs text-gray-500">Request processing saves progress after each batch. Keep this page open while processing; use Process / resume after interruption. Limit: 5 MB and 100,000 extractable characters.</p>
       <UploadDocumentModal 
         isOpen={isUploadModalOpen} 
         onClose={() => setIsUploadModalOpen(false)}

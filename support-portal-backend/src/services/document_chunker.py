@@ -40,6 +40,20 @@ class DocumentChunker:
         # Simple page extraction based on the marker we inject in PDF extractor
         page_marker_re = re.compile(r"--- PAGE (\d+) ---")
 
+        # Split oversized paragraphs instead of passing oversized embedding inputs.
+        paragraphs = [
+            piece
+            for paragraph in paragraphs
+            for piece in (
+                [paragraph]
+                if page_marker_re.fullmatch(paragraph.strip())
+                else [
+                    paragraph[i : i + self.max_chunk_size]
+                    for i in range(0, len(paragraph), self.max_chunk_size)
+                ]
+            )
+        ]
+
         for p in paragraphs:
             # Check if this paragraph is a page marker
             match = page_marker_re.search(p)
@@ -62,12 +76,8 @@ class DocumentChunker:
                 )
                 chunk_index += 1
 
-                # For overlap, keep the last paragraph of the previous chunk if it fits
-                # (Very basic overlap implementation)
-                if len(p) < self.overlap:
-                    current_chunk_text = p + "\n\n"
-                else:
-                    current_chunk_text = ""
+                # The paragraph that triggered the boundary must never be discarded.
+                current_chunk_text = p + "\n\n"
             else:
                 current_chunk_text += p + "\n\n"
 

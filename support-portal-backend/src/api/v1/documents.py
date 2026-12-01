@@ -7,6 +7,7 @@ from fastapi.responses import Response
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
+from src.core.config import settings
 from src.core.dependencies import get_current_user, get_db, get_redis
 from src.core.permissions import permission_engine
 from src.models import Document, DocumentChunk, DocumentStatus, User, UserRole
@@ -71,6 +72,8 @@ def upload_document(
     file_size = len(file_bytes)
     if file_size > 50 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="File too large (max 50MB)")
+    if settings.DOCUMENT_PROCESSING_MODE == "request" and file_size > 5 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Request processing supports files up to 5MB")
 
     # Save file using storage provider
     file_url = document_storage_provider.upload_file(
@@ -87,13 +90,15 @@ def upload_document(
         mime_type=file.content_type,
         file_size=file_size,
         status=DocumentStatus.QUEUED,
+        metadata_json={"processing_mode": settings.DOCUMENT_PROCESSING_MODE},
     )
     db.add(doc)
     db.commit()
     db.refresh(doc)
 
     # Enqueue celery task
-    process_document_task.delay(str(doc.id))
+    if settings.DOCUMENT_PROCESSING_MODE == "celery":
+        process_document_task.delay(str(doc.id))
 
     return doc
 
@@ -262,14 +267,16 @@ def retry_document_processing(
         raise HTTPException(status_code=400, detail="Can only retry failed or pending uploads")
 
     # Clear existing chunks
-    db.query(DocumentChunk).filter(DocumentChunk.document_id == document_id).delete()
+    if settings.DOCUMENT_PROCESSING_MODE == "celery":
+        db.query(DocumentChunk).filter(DocumentChunk.document_id == document_id).delete()
 
     doc.status = DocumentStatus.QUEUED  # type: ignore[assignment]
     doc.error_message = None  # type: ignore[assignment]
     db.commit()
     db.refresh(doc)
 
-    process_document_task.delay(str(doc.id))
+    if settings.DOCUMENT_PROCESSING_MODE == "celery":
+        process_document_task.delay(str(doc.id))
 
     return doc
 
@@ -342,3 +349,28 @@ def download_document(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@router.post("/{document_id}/process", response_model=DocumentResponse)
+def process_document(
+    document_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    redis_client: redis.Redis = Depends(get_redis),
+    current_user: User = Depends(get_current_user),
+):
+    if settings.DOCUMENT_PROCESSING_MODE != "request":
+        raise HTTPException(
+            status_code=409, detail="Documents are processed by the configured worker"
+        )
+    if not permission_engine.has_permission(
+        db,
+        redis_client,
+        current_user.id,
+        current_user.role,
+        current_user.organization_id,
+        "upload_documents",
+    ):
+        raise HTTPException(status_code=403, detail="Not authorized to process documents")
+    from src.services.document_processing import process_document_step
+
+    return process_document_step(db, document_id, current_user.organization_id)

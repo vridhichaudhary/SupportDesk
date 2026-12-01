@@ -1,5 +1,7 @@
 # SupportDesk production AI upgrade
 
+Free-host document execution: [request-driven processing results](DOCUMENT_PROCESSING_RESULTS.md).
+
 Private document storage adapter: [implementation, verified results and Render activation](PRIVATE_STORAGE_RESULTS.md).
 
 Latest implementation checkpoint: [Phase 3 ticket workflow progress](PHASE_3_PROGRESS.md).

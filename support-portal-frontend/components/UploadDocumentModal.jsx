@@ -155,7 +155,7 @@ export default function UploadDocumentModal({ isOpen, onClose, onUploadSuccess }
                   Click to upload or drag and drop
                 </h3>
                 <p className="text-xs text-gray-500 mb-4">
-                  Supported files: PDF, DOCX, TXT, MD (Max 50MB)
+                  Supported files: PDF, DOCX, TXT, MD (Max 5MB for request processing)
                 </p>
                 
                 <button
