@@ -1,5 +1,7 @@
 # SupportDesk production AI upgrade
 
+Private document storage adapter: [implementation, verified results and Render activation](PRIVATE_STORAGE_RESULTS.md).
+
 Latest implementation checkpoint: [Phase 3 ticket workflow progress](PHASE_3_PROGRESS.md).
 Phase 3 is in progress; private storage integration and public deployment remain pending.
 

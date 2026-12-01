@@ -1,10 +1,9 @@
 import uuid
-from pathlib import Path
 from typing import Optional
 
 import redis
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
@@ -68,7 +67,7 @@ def upload_document(
         )
 
     # Read file size (up to ~50MB limit)
-    file_bytes = file.file.read()
+    file_bytes = file.file.read(50 * 1024 * 1024 + 1)
     file_size = len(file_bytes)
     if file_size > 50 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="File too large (max 50MB)")
@@ -330,19 +329,16 @@ def download_document(
     current_user: User = Depends(get_current_user),
 ):
     doc = get_document(document_id, db, redis_client, current_user)
-    prefix = document_storage_provider.base_url + "/"
-    if not doc.file_url.startswith(prefix):
-        raise HTTPException(status_code=404, detail="Document file not found")
-    object_name = doc.file_url[len(prefix) :]
-    if not object_name or object_name != Path(object_name).name or object_name in (".", ".."):
-        raise HTTPException(status_code=404, detail="Document file not found")
-    storage_root = Path(document_storage_provider.upload_dir).resolve()
-    file_path = (storage_root / object_name).resolve()
-    if not file_path.is_relative_to(storage_root) or not file_path.is_file():
-        raise HTTPException(status_code=404, detail="Document file not found")
-    return FileResponse(
-        file_path,
-        filename=doc.original_filename,
+    content = document_storage_provider.read_file(doc.file_url)
+    from urllib.parse import quote
+
+    return Response(
+        content,
         media_type="application/octet-stream",
-        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+        headers={
+            "Content-Disposition": "attachment; filename*=UTF-8''"
+            + quote(doc.original_filename, safe=""),
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
     )

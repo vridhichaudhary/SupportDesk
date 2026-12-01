@@ -7,6 +7,7 @@ import pytest
 # Ensure GEMINI_API_KEY is defined for test suite
 os.environ.setdefault("GEMINI_API_KEY", "ci-dummy-key-for-test")
 os.environ["LANGFUSE_ENABLED"] = "false"  # Never export test data using local project keys.
+os.environ["DOCUMENT_STORAGE_PROVIDER"] = "local"  # Tests never use a private remote bucket.
 os.environ.setdefault("GOOGLE_CLIENT_ID", "test-client-id")
 os.environ.setdefault("GOOGLE_CLIENT_SECRET", "test-client-secret")
 os.environ.setdefault("GITHUB_CLIENT_ID", "test-client-id")

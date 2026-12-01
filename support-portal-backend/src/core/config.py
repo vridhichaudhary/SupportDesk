@@ -49,6 +49,10 @@ class Settings(BaseSettings):
     )
     DATABASE_POOL_SIZE: int = 5
     DATABASE_MAX_OVERFLOW: int = 10
+    DOCUMENT_STORAGE_PROVIDER: Literal["local", "supabase"] = "local"
+    SUPABASE_URL: Optional[str] = None
+    SUPABASE_SECRET_KEY: Optional[str] = None
+    SUPABASE_STORAGE_BUCKET: str = "supportdesk-documents"
 
     # Redis
     REDIS_URL: str = "redis://localhost:6379/0"
