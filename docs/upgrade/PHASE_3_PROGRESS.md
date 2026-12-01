@@ -73,3 +73,20 @@ Hosted URLs identified and checked:
 
 Pushing code does not itself prove deployment or authenticated behavior; check
 the new deployment and perform authenticated browser testing after release.
+
+### Hosted verification of `b52a318`
+
+Vercel reports a successful deployment of this commit. The authenticated Chrome
+session displayed the real workspace dashboard and the new ticket-view form,
+mention inbox, quick filters and empty ticket table on the production URL.
+The hosted backend OpenAPI document includes the new collaborator route, proving
+the updated API is deployed rather than merely committed. Liveness/readiness and
+credentialed CORS checks passed. Database and Redis report healthy; worker health
+remains degraded/unhealthy.
+
+A synthetic saved-view submission was attempted in the user's signed-in
+workspace, but persistence/reapplication was not confirmed before browser control
+was interrupted and the isolated verification session expired. A synthetic view
+may remain with a name beginning `Hosted check`. It was not deleted. Mention
+creation through the hosted interface and a mobile walkthrough remain unverified;
+the workspace had no tickets. Do not describe all hosted features as working.
