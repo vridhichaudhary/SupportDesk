@@ -61,6 +61,32 @@ def words(text):
     return {word for word in re.findall(r"[a-z0-9]{3,}", text.lower()) if word not in ignored}
 
 
+@router.get("/collaborators")
+def collaborators(actor: User = require_permission("view_tickets"), db: Session = Depends(get_db)):
+    staff(actor)
+    rows = (
+        db.query(User)
+        .filter(
+            User.organization_id == actor.organization_id,
+            User.is_active.is_(True),
+            User.deleted_at.is_(None),
+            User.role.in_([UserRole.OWNER, UserRole.ADMIN, UserRole.AGENT]),
+        )
+        .order_by(User.display_name, User.id)
+        .limit(200)
+        .all()
+    )
+    return [
+        {
+            "id": str(user.id),
+            "name": user.display_name
+            or " ".join(filter(None, [user.first_name, user.last_name]))
+            or "Staff member",
+        }
+        for user in rows
+    ]
+
+
 @router.get("/saved-filters", response_model=list[SavedFilterResponse])
 def saved_filters(actor: User = require_permission("view_tickets"), db: Session = Depends(get_db)):
     staff(actor)

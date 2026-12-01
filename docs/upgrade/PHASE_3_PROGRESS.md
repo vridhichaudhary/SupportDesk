@@ -47,3 +47,29 @@ local bucket-name mismatch was corrected. The application storage adapter is
 still pending: bucket configuration alone does not migrate local uploads.
 Public hosting, deployed worker execution, end-to-end evaluation and cost budgets
 are still outstanding.
+
+## Saved-view and mention interface follow-up
+
+The ticket list now supports saving, applying and deleting personal views, plus
+mine/unassigned/SLA-overdue filters and a recent mention inbox. Applying a view
+restores search, status, priority, category and server sorting. Ticket detail now
+offers internal mention notes with a tenant-local active staff picker. The picker
+returns names/IDs only, excludes customers, and is covered by an isolation test.
+Its first 200 staff are shown; mention inbox returns the latest 50 entries.
+
+Verification: **248 passed, 1 skipped**, frontend lint/build passed. Bulk-action UI,
+routing/SLA presentation and browser/mobile verification remain outstanding.
+
+Hosted URLs identified and checked:
+
+- Frontend: https://support-desk-teal-nine.vercel.app (HTTP 200).
+- Backend: https://supportdesk-u7pj.onrender.com (`/live` and `/ready` HTTP 200).
+- Hosted database and Redis report healthy. Celery reports unhealthy/degraded;
+  background jobs are not verified working and must not be represented as complete.
+- Credentialed CORS preflight accepts the exact frontend origin.
+- Anonymous saved-view requests correctly return 401.
+- Render dashboard confirms Free plan, auto-deploy enabled and commit `88ceba7`
+  live before this follow-up. Dashboard configuration differs from `render.yaml`.
+
+Pushing code does not itself prove deployment or authenticated behavior; check
+the new deployment and perform authenticated browser testing after release.

@@ -73,3 +73,16 @@ def test_mentions_validate_targets_and_stay_internal(client, db_session):
     actor.role = UserRole.CUSTOMER
     db_session.commit()
     assert client.get("/api/v1/tickets/mentions").status_code == 403
+
+
+def test_collaborator_picker_excludes_other_tenants_and_customers(client, db_session):
+    _, actor = _setup_org_and_agent(db_session, "Staff", "picker@example.com")
+    _, foreign = _setup_org_and_agent(db_session, "Foreign", "foreign-picker@example.com")
+    app.dependency_overrides[get_current_user] = lambda: actor
+    response = client.get("/api/v1/tickets/collaborators")
+    assert response.status_code == 200
+    assert {item["id"] for item in response.json()} == {str(actor.id)}
+    assert all(set(item) == {"id", "name"} for item in response.json())
+    actor.role = UserRole.CUSTOMER
+    db_session.commit()
+    assert client.get("/api/v1/tickets/collaborators").status_code == 403

@@ -2,6 +2,7 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import axiosInstance from "@/utils/axiosInstance";
 import Link from "next/link";
+import TicketViews from "@/components/TicketViews";
 import ErrorCard from "@/components/ErrorCard";
 import {
   Search,
@@ -130,6 +131,9 @@ export default function AdminTicketsPage() {
   const [page, setPage] = useState(1);
   const [sortBy, setSortBy] = useState("created_at");
   const [sortDir, setSortDir] = useState("desc");
+  const [quick, setQuick] = useState({mine:false, unassigned:false, sla_breached:false});
+  const [category, setCategory] = useState(null);
+  const [searchInput, setSearchInput] = useState("");
   const LIMIT = 20;
 
   const searchTimeout = useRef(null);
@@ -138,7 +142,8 @@ export default function AdminTicketsPage() {
     setLoading(true);
     setError(null);
     try {
-      const params = { skip: (page - 1) * LIMIT, limit: LIMIT, sort_by: sortBy, sort_order: sortDir };
+      const params = { skip: (page - 1) * LIMIT, limit: LIMIT, sort_by: sortBy, sort_order: sortDir, ...quick };
+      if (category) params.category = category;
       if (search.trim()) params.q = search.trim();
       if (statusFilter !== "all") params.status = statusFilter;
       if (priorityFilter !== "all") params.priority = priorityFilter;
@@ -153,7 +158,7 @@ export default function AdminTicketsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, statusFilter, priorityFilter, sortBy, sortDir]);
+  }, [page, search, statusFilter, priorityFilter, sortBy, sortDir, quick, category]);
 
   useEffect(() => {
     fetchTickets();
@@ -205,6 +210,16 @@ export default function AdminTicketsPage() {
         </div>
       </div>
 
+      <TicketViews filters={{q:search, status:statusFilter === "all" ? null : statusFilter, priority:priorityFilter === "all" ? null : priorityFilter, category, sort_by:sortBy, sort_order:sortDir, ...quick}} onApply={view => {
+        clearTimeout(searchTimeout.current);
+        setSearch(view.q || ""); setSearchInput(view.q || "");
+        setStatusFilter(view.status || "all"); setPriorityFilter(view.priority || "all");
+        setCategory(view.category || null); setSortBy(view.sort_by); setSortDir(view.sort_order);
+        setQuick({mine:view.mine, unassigned:view.unassigned, sla_breached:view.sla_breached}); setPage(1);
+      }} />
+      <div className="flex gap-4 flex-wrap text-xs">{[["mine","Assigned to me"],["unassigned","Unassigned"],["sla_breached","SLA overdue"]].map(([key,label]) => <label key={key}><input type="checkbox" checked={quick[key]} onChange={e => {setQuick({...quick,[key]:e.target.checked});setPage(1);}} /> {label}</label>)}
+        {category && <button onClick={() => {setCategory(null);setPage(1);}}>Clear category: {category}</button>}
+      </div>
       {/* Filter Bar */}
       <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
         <div className="relative flex-1 max-w-sm group">
@@ -212,8 +227,8 @@ export default function AdminTicketsPage() {
           <input
             type="text"
             placeholder="Search by subject, ticket #, customer…"
-            defaultValue={search}
-            onChange={(e) => handleSearchChange(e.target.value)}
+            value={searchInput}
+            onChange={(e) => { setSearchInput(e.target.value); handleSearchChange(e.target.value); }}
             className="w-full h-9 pl-9 pr-4 bg-white border border-stone-200 rounded-lg text-sm font-medium text-stone-700 placeholder:text-stone-300 focus:outline-none focus:ring-1 focus:ring-accent-600 focus:border-accent-600 transition-all"
           />
         </div>
