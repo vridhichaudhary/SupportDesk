@@ -2,9 +2,9 @@ import uuid
 from typing import Any, Dict, Optional
 
 from sqlalchemy import asc, desc, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
-from src.models import Ticket
+from src.models import Customer, Team, Ticket, User
 from src.repositories.base import BaseRepository
 from src.schemas.ticket import TicketCreate, TicketUpdate
 from src.services.analytics import ACTIVE_STATUSES
@@ -65,8 +65,6 @@ class TicketRepository(BaseRepository[Ticket, TicketCreate, TicketUpdate]):
         if query:
             search_term = f"%{query}%"
             # Join with customer to search by email as well (needs proper join)
-            from src.models import Customer
-
             stmt = stmt.outerjoin(Customer, self.model.customer_id == Customer.id)
             stmt = stmt.where(
                 or_(
@@ -105,6 +103,11 @@ class TicketRepository(BaseRepository[Ticket, TicketCreate, TicketUpdate]):
         total = db.execute(count_stmt).scalar_one()
 
         # Paginate
+        stmt = stmt.options(
+            joinedload(Ticket.customer.and_(Customer.organization_id == organization_id)),
+            joinedload(Ticket.assigned_user.and_(User.organization_id == organization_id)),
+            joinedload(Ticket.assigned_team.and_(Team.organization_id == organization_id)),
+        )
         stmt = stmt.offset(pagination.offset).limit(pagination.limit)
         items = db.execute(stmt).scalars().all()
 

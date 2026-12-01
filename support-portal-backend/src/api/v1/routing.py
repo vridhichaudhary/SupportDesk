@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -257,15 +257,36 @@ def get_routing_history(
     summary="Get recent routing decisions",
 )
 def list_routing_decisions(
-    limit: int = 20,
+    limit: int = Query(20, ge=1, le=100),
+    ticket_id: Optional[uuid.UUID] = None,
     actor: User = require_permission("assign_tickets"),
     db: Session = Depends(get_db),
 ):
     """Returns recent AI routing decisions for the organization."""
-    decisions = (
+    if (
+        ticket_id is not None
+        and not db.query(Ticket.id)
+        .filter(
+            Ticket.id == ticket_id,
+            Ticket.organization_id == actor.organization_id,
+            Ticket.deleted_at.is_(None),
+        )
+        .first()
+    ):
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    query = (
         db.query(RoutingDecision)
-        .filter(RoutingDecision.organization_id == actor.organization_id)
-        .order_by(RoutingDecision.created_at.desc())
+        .join(Ticket, RoutingDecision.ticket_id == Ticket.id)
+        .filter(
+            RoutingDecision.organization_id == actor.organization_id,
+            Ticket.organization_id == actor.organization_id,
+            Ticket.deleted_at.is_(None),
+        )
+    )
+    if ticket_id is not None:
+        query = query.filter(RoutingDecision.ticket_id == ticket_id)
+    decisions = (
+        query.order_by(RoutingDecision.created_at.desc(), RoutingDecision.id.desc())
         .limit(limit)
         .all()
     )

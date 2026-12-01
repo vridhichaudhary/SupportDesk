@@ -199,7 +199,6 @@ def get_ticket(
     threads = thread_repository.get_for_ticket(db, ticket_id, include_internal=include_internal)
     return TicketDetailResponse(
         **TicketResponse.model_validate(ticket).model_dump(),
-        customer=ticket.customer,
         threads=threads,
     )
 
@@ -269,6 +268,8 @@ def assign_ticket(
         actor_id=actor.id,  # type: ignore[arg-type]
         assigned_user_id=body.assigned_user_id,
         assigned_team_id=body.assigned_team_id,
+        preserve_user="assigned_user_id" not in body.model_fields_set,
+        preserve_team="assigned_team_id" not in body.model_fields_set,
     )
 
 
@@ -536,6 +537,8 @@ def bulk_assign(
                 actor_id=actor.id,  # type: ignore[arg-type]
                 assigned_user_id=body.assigned_user_id,
                 assigned_team_id=body.assigned_team_id,
+                preserve_user="assigned_user_id" not in body.model_fields_set,
+                preserve_team="assigned_team_id" not in body.model_fields_set,
             )
             results.append(
                 {"ticket_id": str(ticket_id), "success": True, "ticket_number": t.ticket_number}

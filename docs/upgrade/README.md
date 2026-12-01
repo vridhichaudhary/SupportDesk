@@ -1,5 +1,7 @@
 # SupportDesk production AI upgrade
 
+Latest ticket release: [bulk operations, assignment and routing presentation](TICKET_OPERATIONS_RESULTS.md).
+
 Free-host document execution: [request-driven processing results](DOCUMENT_PROCESSING_RESULTS.md).
 
 Private document storage adapter: [implementation, verified results and Render activation](PRIVATE_STORAGE_RESULTS.md).

@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import List, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from src.models import TicketCategory, TicketPriority, TicketSource, TicketStatus
 from src.schemas.customer import CustomerResponse
@@ -52,12 +52,29 @@ class TicketPriorityUpdate(BaseModel):
     priority: TicketPriority
 
 
+class TicketAssigneeResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    display_name: Optional[str] = None
+
+
+class TicketTeamResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    name: str
+
+
 class TicketResponse(TicketBase):
     id: uuid.UUID
     organization_id: uuid.UUID
     customer_id: uuid.UUID
     ticket_number: str
     status: TicketStatus
+    assigned_user: Optional[TicketAssigneeResponse] = None
+    assigned_team: Optional[TicketTeamResponse] = None
+    customer: Optional[CustomerResponse] = None
     created_by_id: Optional[uuid.UUID] = None
     merged_into_id: Optional[uuid.UUID] = None
 
@@ -66,6 +83,17 @@ class TicketResponse(TicketBase):
     resolved_at: Optional[datetime] = None
     closed_at: Optional[datetime] = None
     sla_due_at: Optional[datetime] = None
+
+    @field_validator("customer", "assigned_user", "assigned_team", mode="before")
+    @classmethod
+    def scope_related_record(cls, value, info):
+        if value is None or isinstance(value, dict):
+            return value
+        if getattr(value, "organization_id", None) != info.data.get("organization_id"):
+            return None
+        if getattr(value, "deleted_at", None) is not None:
+            return None
+        return value
 
     class Config:
         from_attributes = True
@@ -99,6 +127,12 @@ class BulkActionRequest(BaseModel):
 class BulkAssignRequest(BulkActionRequest):
     assigned_user_id: Optional[uuid.UUID] = None
     assigned_team_id: Optional[uuid.UUID] = None
+
+    @model_validator(mode="after")
+    def assignment_is_explicit(self):
+        if not {"assigned_user_id", "assigned_team_id"}.intersection(self.model_fields_set):
+            raise ValueError("Choose an agent/team assignment or explicitly unassign")
+        return self
 
 
 class BulkStatusRequest(BulkActionRequest):

@@ -191,14 +191,20 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(request: Request, exc: RequestValidationError):
-        logger.warning("Request validation failed", errors=exc.errors())
+        # Pydantic validator contexts can contain exception objects and raw input
+        # can contain passwords. Return only JSON-safe, non-payload diagnostics.
+        errors = [
+            {key: error[key] for key in ("type", "loc", "msg") if key in error}
+            for error in exc.errors()
+        ]
+        logger.warning("Request validation failed", error_types=[error["type"] for error in errors])
         resp = JSONResponse(
             status_code=422,
             content=ErrorResponse(
                 error=ErrorDetail(
                     code="VALIDATION_ERROR",
                     message="Request validation failed. Please check your input parameters.",
-                    details={"errors": exc.errors()},
+                    details={"errors": errors},
                 )
             ).model_dump(),
         )

@@ -205,8 +205,15 @@ class TicketService(BaseService[Ticket, TicketCreate, TicketUpdate]):
         actor_id: uuid.UUID,
         assigned_user_id: Optional[uuid.UUID],
         assigned_team_id: Optional[uuid.UUID],
+        preserve_user: bool = False,
+        preserve_team: bool = False,
     ) -> Ticket:
         ticket = self._locked_ticket(db, ticket_id, org_id)
+
+        if preserve_user:
+            assigned_user_id = ticket.assigned_user_id
+        if preserve_team:
+            assigned_team_id = ticket.assigned_team_id
 
         self._validate_targets(
             db, org_id, assigned_user_id=assigned_user_id, assigned_team_id=assigned_team_id

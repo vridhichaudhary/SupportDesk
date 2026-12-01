@@ -18,6 +18,7 @@ from src.core.exceptions import (
 )
 from src.models import (
     SavedTicketFilter,
+    Team,
     ThreadType,
     Ticket,
     TicketLink,
@@ -36,6 +37,21 @@ from src.schemas.ticket_tools import (
 from src.services.ticket import ticket_service
 
 router = APIRouter(prefix="/tickets", tags=["Ticket collaboration"])
+
+
+@router.get("/assignment-teams")
+def assignment_teams(
+    actor: User = require_permission("view_tickets"), db: Session = Depends(get_db)
+):
+    staff(actor)
+    teams = (
+        db.query(Team)
+        .filter(Team.organization_id == actor.organization_id, Team.deleted_at.is_(None))
+        .order_by(Team.name, Team.id)
+        .limit(200)
+        .all()
+    )
+    return [{"id": str(team.id), "name": team.name} for team in teams]
 
 
 def staff(actor):

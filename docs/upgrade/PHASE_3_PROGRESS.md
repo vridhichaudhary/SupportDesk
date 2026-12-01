@@ -1,5 +1,9 @@
 # Phase 3: ticket workflow checkpoint
 
+Latest follow-up: [bulk actions, assignment forms and routing/SLA presentation](TICKET_OPERATIONS_RESULTS.md).
+The remaining UI items listed in earlier checkpoints below have since been
+implemented. Hosted/mobile acceptance is still pending; Phase 3 is not marked complete.
+
 Implemented on 1 December 2026. Phase 3 remains in progress.
 
 ## Delivered

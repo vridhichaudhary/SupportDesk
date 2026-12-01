@@ -3,6 +3,7 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import axiosInstance from "@/utils/axiosInstance";
 import Link from "next/link";
 import TicketViews from "@/components/TicketViews";
+import TicketBulkActions from "@/components/TicketBulkActions";
 import ErrorCard from "@/components/ErrorCard";
 import {
   Search,
@@ -108,7 +109,7 @@ function Th({ children, sortKey, sortBy, sortDir, onSort, className = "" }) {
 function LoadingRows() {
   return Array.from({ length: 8 }).map((_, i) => (
     <tr key={i} className="border-b border-stone-50">
-      {Array.from({ length: 8 }).map((_, j) => (
+      {Array.from({ length: 10 }).map((_, j) => (
         <td key={j} className="px-4 py-3.5">
           <div className={`h-3 bg-stone-100 rounded animate-pulse ${j === 1 ? "w-40" : j === 0 ? "w-20" : "w-16"}`} />
         </td>
@@ -121,6 +122,8 @@ function LoadingRows() {
 
 export default function AdminTicketsPage() {
   const [items, setItems] = useState([]);
+  const [selected, setSelected] = useState([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -137,8 +140,11 @@ export default function AdminTicketsPage() {
   const LIMIT = 20;
 
   const searchTimeout = useRef(null);
+  const fetchSequence = useRef(0);
+  useEffect(() => () => { clearTimeout(searchTimeout.current); fetchSequence.current += 1; }, []);
 
   const fetchTickets = useCallback(async () => {
+    const requestId = ++fetchSequence.current;
     setLoading(true);
     setError(null);
     try {
@@ -150,13 +156,16 @@ export default function AdminTicketsPage() {
 
       const res = await axiosInstance.get("/tickets", { params });
       const data = res.data?.data ?? res.data;
+      if (requestId !== fetchSequence.current) return;
+      const lastPage = Math.max(1, Math.ceil((data.total ?? 0) / LIMIT));
+      if (page > lastPage) setPage(lastPage);
       setItems(data.items ?? []);
+      setSelected([]);
       setTotal(data.total ?? 0);
     } catch (err) {
-      setError(err);
-      console.error(err);
+      if (requestId === fetchSequence.current) setError(err);
     } finally {
-      setLoading(false);
+      if (requestId === fetchSequence.current) setLoading(false);
     }
   }, [page, search, statusFilter, priorityFilter, sortBy, sortDir, quick, category]);
 
@@ -248,6 +257,7 @@ export default function AdminTicketsPage() {
               { value: "RESOLVED", label: "Resolved" },
               { value: "CLOSED", label: "Closed" },
               { value: "CANCELLED", label: "Cancelled" },
+              { value: "REOPENED", label: "Reopened" },
             ]}
           />
           <FilterSelect
@@ -256,6 +266,7 @@ export default function AdminTicketsPage() {
             options={[
               { value: "all", label: "All Priorities" },
               { value: "CRITICAL", label: "Critical" },
+              { value: "URGENT", label: "Urgent" },
               { value: "HIGH", label: "High" },
               { value: "MEDIUM", label: "Medium" },
               { value: "LOW", label: "Low" },
@@ -294,12 +305,14 @@ export default function AdminTicketsPage() {
         <ErrorCard error={error} onRetry={fetchTickets} />
       </div>
 
+      <TicketBulkActions selected={items.filter(ticket => selected.includes(ticket.id))} onApplied={fetchTickets} onBusyChange={setBulkBusy} onClear={() => setSelected([])} />
       {/* Table */}
       <div className="bg-white border border-stone-200 rounded-xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-left min-w-[900px]">
             <thead className="border-b border-stone-100 bg-stone-50/50">
               <tr className="group">
+                <th className="px-3"><input type="checkbox" aria-label="Select all tickets on this page" disabled={loading || bulkBusy || !displayItems.length} checked={Boolean(displayItems.length) && displayItems.every(ticket => selected.includes(ticket.id))} onChange={e => setSelected(e.target.checked ? displayItems.map(ticket => ticket.id) : [])} /></th>
                 <Th sortKey="ticket_number" sortBy={sortBy} sortDir={sortDir} onSort={handleSort}>#</Th>
                 <Th sortKey="subject" sortBy={sortBy} sortDir={sortDir} onSort={handleSort} className="min-w-[240px]">Subject</Th>
                 <Th>Customer</Th>
@@ -316,7 +329,7 @@ export default function AdminTicketsPage() {
                 <LoadingRows />
               ) : displayItems.length === 0 ? (
                 <tr>
-                  <td colSpan={9}>
+                  <td colSpan={10}>
                     <div className="py-20 flex flex-col items-center justify-center text-center">
                       <div className="w-12 h-12 bg-stone-50 rounded-xl border border-stone-100 flex items-center justify-center mb-3">
                         <Inbox className="w-5 h-5 text-stone-300" />
@@ -328,7 +341,7 @@ export default function AdminTicketsPage() {
                 </tr>
               ) : (
                 displayItems.map((ticket) => (
-                  <TicketRow key={ticket.id} ticket={ticket} />
+                  <TicketRow key={ticket.id} ticket={ticket} selected={selected.includes(ticket.id)} disabled={bulkBusy} onSelect={checked => setSelected(prev => checked ? [...new Set([...prev, ticket.id])] : prev.filter(id => id !== ticket.id))} />
                 ))
               )}
             </tbody>
@@ -351,7 +364,7 @@ export default function AdminTicketsPage() {
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
               {Array.from({ length: Math.min(7, totalPages) }, (_, i) => {
-                const pg = i + 1;
+                const pg = Math.max(1, Math.min(page - 3, totalPages - 6)) + i;
                 return (
                   <button
                     key={pg}
@@ -383,7 +396,7 @@ export default function AdminTicketsPage() {
 
 // ─── Table Row ─────────────────────────────────────────────────────────────
 
-function TicketRow({ ticket }) {
+function TicketRow({ ticket, selected, disabled, onSelect }) {
   const updatedAt = ticket.updated_at
     ? new Date(ticket.updated_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })
     : "—";
@@ -396,13 +409,14 @@ function TicketRow({ ticket }) {
 
   return (
     <tr className="group hover:bg-stone-50/60 transition-colors cursor-pointer">
+      <td className="px-3"><input type="checkbox" aria-label={`Select ticket ${ticket.ticket_number}`} checked={selected} disabled={disabled} onChange={e => onSelect(e.target.checked)} /></td>
       <td className="px-4 py-3.5">
         <span className="text-[11px] font-bold text-stone-400 font-mono">{ticket.ticket_number || "—"}</span>
       </td>
       <td className="px-4 py-3.5 max-w-xs">
-        <div className="font-semibold text-stone-900 text-sm truncate group-hover:text-accent-600 transition-colors">
+        <Link href={`/admin/tickets/${ticket.id}`} className="block font-semibold text-stone-900 text-sm truncate group-hover:text-accent-600 transition-colors">
           {ticket.subject}
-        </div>
+        </Link>
         {ticket.category && (
           <div className="text-[10px] text-stone-400 font-medium mt-0.5 uppercase tracking-wider">
             {ticket.category}
@@ -440,8 +454,9 @@ function TicketRow({ ticket }) {
         <Link
           href={`/admin/tickets/${ticket.id}`}
           onClick={(e) => e.stopPropagation()}
-          className="opacity-0 group-hover:opacity-100 transition-opacity p-1 text-stone-400 hover:text-accent-600 rounded"
+          className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity p-1 text-stone-400 hover:text-accent-600 rounded"
           title="Open ticket"
+          aria-label={`Open ticket ${ticket.ticket_number}`}
         >
           <ArrowUpRight className="w-3.5 h-3.5" />
         </Link>

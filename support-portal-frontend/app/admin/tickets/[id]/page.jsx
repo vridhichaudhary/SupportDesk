@@ -3,6 +3,8 @@ import { useEffect, useState, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import axiosInstance from "@/utils/axiosInstance";
 import TicketConnections from "@/components/TicketConnections";
+import TicketAssignment from "@/components/TicketAssignment";
+import TicketRoutingDecision from "@/components/TicketRoutingDecision";
 import TicketMentionNote from "@/components/TicketMentionNote";
 import {
   ArrowLeft,
@@ -715,10 +717,7 @@ export default function TicketDetailPage() {
             <SectionLabel>Actions</SectionLabel>
             <div className="space-y-2">
               <StatusPicker current={ticket.status} ticketId={ticket.id} onUpdated={fetchTicket} />
-              <button className="flex items-center gap-2 w-full px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-bold text-stone-700 hover:bg-stone-50 transition-colors">
-                <UserPlus className="w-3.5 h-3.5" />
-                {agentName ? "Reassign Agent" : "Assign Agent"}
-              </button>
+              <TicketAssignment ticketId={ticket.id} onUpdated={fetchTicket} />
             </div>
           </div>
 
@@ -738,6 +737,7 @@ export default function TicketDetailPage() {
             </div>
           </div>
 
+          <TicketRoutingDecision ticketId={ticket.id} />
           <TicketConnections ticketId={ticket.id} />
           <TicketMentionNote ticketId={ticket.id} onCreated={fetchTicket} />
           {/* Ticket Details */}
@@ -747,6 +747,7 @@ export default function TicketDetailPage() {
               <MetaRow icon={AlertCircle} label="Priority" value={ticket.priority} />
               <MetaRow icon={Tag} label="Category" value={ticket.category} />
               <MetaRow icon={Activity} label="Source" value={ticket.source} />
+              <MetaRow icon={Clock} label="SLA deadline" value={ticket.sla_due_at ? new Date(ticket.sla_due_at).toLocaleString() : "Not set"} />
               <MetaRow
                 icon={User}
                 label="Assigned Agent"

@@ -91,7 +91,10 @@ def db_engine():
 def db_session(db_engine) -> Generator:
     connection = db_engine.connect()
     transaction = connection.begin()
-    session = TestingSessionLocal(bind=connection)
+    # sqlite's legacy transaction control does not BEGIN before SAVEPOINT.
+    if connection.dialect.name == "sqlite":
+        connection.exec_driver_sql("BEGIN")
+    session = TestingSessionLocal(bind=connection, join_transaction_mode="create_savepoint")
 
     yield session
 
