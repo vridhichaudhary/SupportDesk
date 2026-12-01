@@ -56,3 +56,16 @@ Worker health remains meaningful and must not be marked healthy just because
 documents now use requests. Email delivery, full evaluation/budget controls,
 bulk-action UI, hosted cross-tenant tests and a complete mobile walkthrough are
 not completed by this release. No paid service was provisioned.
+
+## Hosted release check
+
+Commit `bd63355` was pushed directly to main. After deployment, the public backend
+OpenAPI includes `/api/v1/documents/{document_id}/process`. The hosted frontend's
+document page bundles include Process / resume. An existing hosted saved ticket
+view was also confirmed persisted and reapplied the Assigned to me filter.
+
+Authenticated browser upload-to-completion remains unverified: the browser
+automation surface returned black screenshots without document controls. The
+live service integration above does not replace that hosted HTTP/UI check.
+No customer document was uploaded during this verification. A synthetic test
+file was prepared for a manual Documents → Upload → Process / resume check.
