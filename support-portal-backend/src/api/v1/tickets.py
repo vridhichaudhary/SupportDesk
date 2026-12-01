@@ -8,15 +8,15 @@ All endpoints are tenant-isolated and secured by the RBAC Permission Engine.
 from __future__ import annotations
 
 import uuid
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from src.core.authorization import require_all_permissions, require_permission
 from src.core.dependencies import get_db
-from src.core.exceptions import ValidationException
-from src.models import Customer, User, UserRole
+from src.core.exceptions import AuthorizationException, SupportDeskException, ValidationException
+from src.models import Customer, TicketCategory, TicketPriority, TicketStatus, User, UserRole
 from src.repositories.thread import thread_repository
 from src.repositories.ticket import ticket_repository
 from src.schemas.ticket import (
@@ -40,6 +40,21 @@ from src.utils.pagination import PaginatedResult, PaginationParams
 router = APIRouter(prefix="/tickets", tags=["Tickets"])
 
 
+def authorize_ticket_actor(db, actor, ticket_id):
+    ticket = ticket_service.get_or_404(db, ticket_id, actor.organization_id)
+    if actor.role == UserRole.CUSTOMER:
+        customer = (
+            db.query(Customer)
+            .filter(
+                Customer.email == actor.email, Customer.organization_id == actor.organization_id
+            )
+            .first()
+        )
+        if customer is None or ticket.customer_id != customer.id:
+            raise AuthorizationException("Not authorized to access this ticket")
+    return ticket
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # CRUD
 # ─────────────────────────────────────────────────────────────────────────────
@@ -60,15 +75,25 @@ def create_ticket(
     Create a new support ticket. Auto-generates a ticket number.
     Requires `create_tickets` permission.
     """
+    body.created_by_id = actor.id
     # Auto-generate ticket number if not provided
     if not body.ticket_number:
         body.ticket_number = ticket_repository.generate_ticket_number(db, actor.organization_id)
 
     if actor.role == UserRole.CUSTOMER:
-        customer = db.query(Customer).filter(Customer.email == actor.email).first()
+        customer = (
+            db.query(Customer)
+            .filter(
+                Customer.email == actor.email, Customer.organization_id == actor.organization_id
+            )
+            .first()
+        )
         if not customer:
             raise HTTPException(status_code=403, detail="Customer record not found")
-        body.customer_id = customer.id  # type: ignore[assignment]
+        body.customer_id = customer.id
+        body.assigned_user_id = None
+        body.assigned_team_id = None
+        body.department_id = None
 
     return ticket_service.create_ticket(
         db, obj_in=body, organization_id=actor.organization_id, actor_id=actor.id  # type: ignore[arg-type]
@@ -86,11 +111,18 @@ def list_tickets(
     q: Optional[str] = Query(
         None, description="Free-text search on subject, ticket number, customer email"
     ),
-    status_filter: Optional[str] = Query(None, alias="status"),
-    priority_filter: Optional[str] = Query(None, alias="priority"),
-    category_filter: Optional[str] = Query(None, alias="category"),
+    status_filter: Optional[TicketStatus] = Query(None, alias="status"),
+    priority_filter: Optional[TicketPriority] = Query(None, alias="priority"),
+    category_filter: Optional[TicketCategory] = Query(None, alias="category"),
     assigned_user_id: Optional[uuid.UUID] = None,
     assigned_team_id: Optional[uuid.UUID] = None,
+    mine: bool = False,
+    unassigned: bool = False,
+    sla_breached: bool = False,
+    sort_by: Literal[
+        "created_at", "updated_at", "subject", "priority", "status", "ticket_number"
+    ] = "created_at",
+    sort_order: Literal["asc", "desc"] = "desc",
     actor: User = require_permission("view_tickets"),
     db: Session = Depends(get_db),
 ):
@@ -111,15 +143,27 @@ def list_tickets(
     if assigned_team_id:
         filters["assigned_team_id"] = assigned_team_id
 
+    if mine:
+        filters["assigned_user_id"] = actor.id
+    if unassigned:
+        filters["unassigned"] = True
+    if sla_breached:
+        filters["sla_breached"] = True
     if actor.role == UserRole.CUSTOMER:
-        customer = db.query(Customer).filter(Customer.email == actor.email).first()
+        customer = (
+            db.query(Customer)
+            .filter(
+                Customer.email == actor.email, Customer.organization_id == actor.organization_id
+            )
+            .first()
+        )
         if not customer:
             return PaginatedResult(items=[], total=0, offset=skip, limit=limit, has_next=False)
         filters["customer_id"] = customer.id
 
     pagination = PaginationParams(offset=skip, limit=limit)
     return ticket_repository.search(
-        db, actor.organization_id, pagination, query=q, filters=filters  # type: ignore[arg-type]
+        db, actor.organization_id, pagination, query=q, filters=filters, sort_by=sort_by, sort_order=sort_order  # type: ignore[arg-type]
     )
 
 
@@ -140,16 +184,24 @@ def get_ticket(
     ticket = ticket_service.get_or_404(db, ticket_id, actor.organization_id)  # type: ignore[arg-type]
 
     if actor.role == UserRole.CUSTOMER:
-        customer = db.query(Customer).filter(Customer.email == actor.email).first()
+        customer = (
+            db.query(Customer)
+            .filter(
+                Customer.email == actor.email, Customer.organization_id == actor.organization_id
+            )
+            .first()
+        )
         if not customer or ticket.customer_id != customer.id:
             raise HTTPException(status_code=403, detail="Not authorized to access this ticket")
 
     # Attach threads. Agents/admins see internal notes; customers must NEVER receive them.
     include_internal = actor.role != UserRole.CUSTOMER
-    ticket.threads = thread_repository.get_for_ticket(
-        db, ticket_id, include_internal=include_internal
+    threads = thread_repository.get_for_ticket(db, ticket_id, include_internal=include_internal)
+    return TicketDetailResponse(
+        **TicketResponse.model_validate(ticket).model_dump(),
+        customer=ticket.customer,
+        threads=threads,
     )
-    return ticket
 
 
 @router.patch(
@@ -167,6 +219,7 @@ def update_ticket(
     Update ticket subject, category, or priority.
     Requires `reply_tickets` permission.
     """
+    authorize_ticket_actor(db, actor, ticket_id)
     return ticket_service.update(
         db, id=ticket_id, obj_in=body, organization_id=actor.organization_id  # type: ignore[arg-type]
     )
@@ -234,6 +287,7 @@ def update_ticket_status(
     Transition a ticket's status. Invalid transitions (e.g., CANCELLED → OPEN) return 422.
     Requires `reply_tickets` permission.
     """
+    authorize_ticket_actor(db, actor, ticket_id)
     try:
         return ticket_service.update_status(
             db,
@@ -265,7 +319,13 @@ def reply_to_ticket(
     ticket = ticket_service.get_or_404(db, ticket_id, actor.organization_id)  # type: ignore[arg-type]
 
     if actor.role == UserRole.CUSTOMER:
-        customer = db.query(Customer).filter(Customer.email == actor.email).first()
+        customer = (
+            db.query(Customer)
+            .filter(
+                Customer.email == actor.email, Customer.organization_id == actor.organization_id
+            )
+            .first()
+        )
         if not customer or ticket.customer_id != customer.id:
             raise HTTPException(status_code=403, detail="Not authorized to access this ticket")
 
@@ -351,7 +411,13 @@ def get_thread(
     ticket = ticket_service.get_or_404(db, ticket_id, actor.organization_id)  # type: ignore[arg-type]
 
     if actor.role == UserRole.CUSTOMER:
-        customer = db.query(Customer).filter(Customer.email == actor.email).first()
+        customer = (
+            db.query(Customer)
+            .filter(
+                Customer.email == actor.email, Customer.organization_id == actor.organization_id
+            )
+            .first()
+        )
         if not customer or ticket.customer_id != customer.id:
             raise HTTPException(status_code=403, detail="Not authorized to access this ticket")
         include_internal = False
@@ -379,7 +445,13 @@ def get_timeline(
     ticket = ticket_service.get_or_404(db, ticket_id, actor.organization_id)  # type: ignore[arg-type]
 
     if actor.role == UserRole.CUSTOMER:
-        customer = db.query(Customer).filter(Customer.email == actor.email).first()
+        customer = (
+            db.query(Customer)
+            .filter(
+                Customer.email == actor.email, Customer.organization_id == actor.organization_id
+            )
+            .first()
+        )
         if not customer or ticket.customer_id != customer.id:
             raise HTTPException(status_code=403, detail="Not authorized to access this ticket")
     events = (
@@ -391,6 +463,15 @@ def get_timeline(
         .scalars()
         .all()
     )
+    if actor.role == UserRole.CUSTOMER:
+        events = [
+            event
+            for event in events
+            if event.event_type not in {"STAFF_MENTIONED", "TICKET_LINKED", "TICKET_UNLINKED"}
+            and not (
+                event.event_type == "REPLY_ADDED" and (event.event_data or {}).get("is_internal")
+            )
+        ]
     return events
 
 
@@ -406,7 +487,7 @@ def get_timeline(
 )
 def merge_tickets(
     source_ticket_id: uuid.UUID = Query(..., description="The ticket to merge (will be closed)"),
-    body: TicketMergeRequest = None,  # type: ignore[assignment]
+    body: TicketMergeRequest = ...,
     actor: User = require_permission("merge_tickets"),
     db: Session = Depends(get_db),
 ):
@@ -446,7 +527,7 @@ def bulk_assign(
     Requires `bulk_edit_tickets` permission.
     """
     results = []
-    for ticket_id in body.ticket_ids:
+    for ticket_id in dict.fromkeys(body.ticket_ids):
         try:
             t = ticket_service.assign_ticket(
                 db,
@@ -459,8 +540,9 @@ def bulk_assign(
             results.append(
                 {"ticket_id": str(ticket_id), "success": True, "ticket_number": t.ticket_number}
             )
-        except Exception as e:
-            results.append({"ticket_id": str(ticket_id), "success": False, "error": str(e)})
+        except SupportDeskException as e:
+            db.rollback()
+            results.append({"ticket_id": str(ticket_id), "success": False, "error": e.message})
     return {"results": results}
 
 
@@ -479,7 +561,7 @@ def bulk_status_update(
     Requires `bulk_edit_tickets` permission.
     """
     results = []
-    for ticket_id in body.ticket_ids:
+    for ticket_id in dict.fromkeys(body.ticket_ids):
         try:
             t = ticket_service.update_status(
                 db,
@@ -491,6 +573,7 @@ def bulk_status_update(
             results.append(
                 {"ticket_id": str(ticket_id), "success": True, "new_status": t.status.value}
             )
-        except ValidationException as e:
-            results.append({"ticket_id": str(ticket_id), "success": False, "error": str(e)})
+        except SupportDeskException as e:
+            db.rollback()
+            results.append({"ticket_id": str(ticket_id), "success": False, "error": e.message})
     return {"results": results}

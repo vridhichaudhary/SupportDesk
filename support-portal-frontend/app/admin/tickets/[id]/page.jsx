@@ -2,6 +2,7 @@
 import { useEffect, useState, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import axiosInstance from "@/utils/axiosInstance";
+import TicketConnections from "@/components/TicketConnections";
 import {
   ArrowLeft,
   ChevronDown,
@@ -736,6 +737,7 @@ export default function TicketDetailPage() {
             </div>
           </div>
 
+          <TicketConnections ticketId={ticket.id} />
           {/* Ticket Details */}
           <div className="bg-white border border-stone-200 rounded-xl p-4 shadow-sm">
             <SectionLabel>Details</SectionLabel>

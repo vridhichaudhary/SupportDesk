@@ -552,7 +552,7 @@ def test_copilot_api_endpoints_via_testclient(client: TestClient, db_session: Se
             "ticket_number": "TCK-API-001",
             "subject": "Network Connectivity Error",
             "body": "Unable to connect to VPN gateway.",
-            "customer_id": str(uuid.uuid4()),
+            "customer_id": _api_customer_id(db_session, headers),
         },
     )
     assert resp_tick.status_code == 201
@@ -782,7 +782,7 @@ def test_copilot_cross_tenant_access_forbidden(client: TestClient, db_session: S
             "ticket_number": f"TCK-B-{uuid.uuid4().hex[:4].upper()}",
             "subject": "Org B Confidential Issue",
             "body": "Confidential matter belonging solely to Org B.",
-            "customer_id": str(uuid.uuid4()),
+            "customer_id": _api_customer_id(db_session, headers_b),
         },
     )
     ticket_b_id = resp_ticket_b.json()["id"]
@@ -988,3 +988,16 @@ def test_live_gemini_smoke_integration(db_session: Session):
         assert result["evidence_found"] is True
         assert len(result["citations"]) == 1
         assert result["citations"][0]["title"] == "Password Reset Instructions"
+
+
+def _api_customer_id(db, headers):
+    from src.core.security import decode_access_token
+
+    payload = decode_access_token(headers["Authorization"].split()[1])
+    user = db.query(User).filter(User.id == uuid.UUID(payload["sub"])).one()
+    customer = Customer(
+        organization_id=user.organization_id, email=f"customer-{uuid.uuid4().hex}@example.com"
+    )
+    db.add(customer)
+    db.commit()
+    return str(customer.id)

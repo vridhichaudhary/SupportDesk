@@ -33,6 +33,7 @@ from src.api.v1 import (
     rbac,
     routing,
     teams,
+    ticket_tools,
     tickets,
     users,
     webhooks,
@@ -236,6 +237,7 @@ def create_app() -> FastAPI:
     app.include_router(teams.router, prefix=settings.API_V1_STR)
     app.include_router(customers.router, prefix=settings.API_V1_STR)
     app.include_router(tickets.router, prefix=settings.API_V1_STR)
+    app.include_router(ticket_tools.router, prefix=settings.API_V1_STR)
     app.include_router(agents.router, prefix=settings.API_V1_STR)
     app.include_router(knowledge.router, prefix=settings.API_V1_STR)
     app.include_router(documents.router, prefix=settings.API_V1_STR)

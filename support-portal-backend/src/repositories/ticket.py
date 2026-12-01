@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from src.models import Ticket
 from src.repositories.base import BaseRepository
 from src.schemas.ticket import TicketCreate, TicketUpdate
+from src.services.analytics import ACTIVE_STATUSES
 from src.utils.pagination import PaginatedResult, PaginationParams
 
 
@@ -55,7 +56,9 @@ class TicketRepository(BaseRepository[Ticket, TicketCreate, TicketUpdate]):
         sort_order: str = "desc",
     ) -> PaginatedResult[Ticket]:
         stmt = select(self.model).where(
-            self.model.organization_id == organization_id, self.model.deleted_at.is_(None)
+            self.model.organization_id == organization_id,
+            self.model.deleted_at.is_(None),
+            self.model.merged_into_id.is_(None),
         )
 
         # Free-text search
@@ -73,6 +76,15 @@ class TicketRepository(BaseRepository[Ticket, TicketCreate, TicketUpdate]):
                 )
             )
 
+        if filters and filters.get("unassigned"):
+            stmt = stmt.where(Ticket.assigned_user_id.is_(None))
+        if filters and filters.get("sla_breached"):
+            from datetime import datetime, timezone
+
+            stmt = stmt.where(
+                Ticket.status.in_(ACTIVE_STATUSES), Ticket.sla_due_at < datetime.now(timezone.utc)
+            )
+
         # Apply standard filters
         if filters:
             for key, value in filters.items():
@@ -82,9 +94,9 @@ class TicketRepository(BaseRepository[Ticket, TicketCreate, TicketUpdate]):
         # Apply Sorting
         order_col = getattr(self.model, sort_by, self.model.created_at)
         if sort_order == "desc":
-            stmt = stmt.order_by(desc(order_col))
+            stmt = stmt.order_by(desc(order_col), self.model.id)
         else:
-            stmt = stmt.order_by(asc(order_col))
+            stmt = stmt.order_by(asc(order_col), self.model.id)
 
         # Total count
         from sqlalchemy import func

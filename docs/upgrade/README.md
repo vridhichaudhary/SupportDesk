@@ -1,5 +1,8 @@
 # SupportDesk production AI upgrade
 
+Latest implementation checkpoint: [Phase 3 ticket workflow progress](PHASE_3_PROGRESS.md).
+Phase 3 is in progress; private storage integration and public deployment remain pending.
+
 **Current deployment decision (1 December 2026):** the user selected free services
 after the Google Cloud trial ended. Use the Gemini Developer API and existing
 Prisma Postgres. The original Google Cloud design below is historical, not a claim

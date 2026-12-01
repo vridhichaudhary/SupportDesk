@@ -1,11 +1,12 @@
 import enum
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     Column,
     DateTime,
     Enum,
@@ -1604,4 +1605,84 @@ class EventLog(Base):
     __table_args__ = (
         Index("ix_event_log_organization", "organization_id"),
         Index("ix_event_log_type", "event_type"),
+    )
+
+
+# Incremental ticket collaboration; ownership is checked through each parent ticket.
+class SavedTicketFilter(Base):
+    __tablename__ = "saved_ticket_filters"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    organization_id = Column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    name = Column(String(80), nullable=False)
+    filters_json = Column(JSONType, nullable=False)
+    created_at = Column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
+    )
+    __table_args__ = (
+        UniqueConstraint(
+            "organization_id", "user_id", "name", name="uq_saved_ticket_filter_owner_name"
+        ),
+        Index("ix_saved_ticket_filter_owner", "organization_id", "user_id"),
+    )
+
+
+class TicketLink(Base):
+    __tablename__ = "ticket_links"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    organization_id = Column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    source_ticket_id = Column(
+        UUID(as_uuid=True), ForeignKey("tickets.id", ondelete="CASCADE"), nullable=False
+    )
+    target_ticket_id = Column(
+        UUID(as_uuid=True), ForeignKey("tickets.id", ondelete="CASCADE"), nullable=False
+    )
+    created_by_id = Column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    link_type = Column(String(20), nullable=False)
+    created_at = Column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
+    )
+    __table_args__ = (
+        UniqueConstraint(
+            "organization_id",
+            "source_ticket_id",
+            "target_ticket_id",
+            "link_type",
+            name="uq_ticket_link_pair",
+        ),
+        CheckConstraint("source_ticket_id <> target_ticket_id", name="ck_ticket_link_not_self"),
+        Index("ix_ticket_link_org", "organization_id"),
+    )
+
+
+class TicketMention(Base):
+    __tablename__ = "ticket_mentions"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    organization_id = Column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    ticket_id = Column(
+        UUID(as_uuid=True), ForeignKey("tickets.id", ondelete="CASCADE"), nullable=False
+    )
+    thread_id = Column(
+        UUID(as_uuid=True), ForeignKey("ticket_threads.id", ondelete="CASCADE"), nullable=False
+    )
+    mentioned_user_id = Column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    created_by_id = Column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at = Column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
+    )
+    __table_args__ = (
+        UniqueConstraint("thread_id", "mentioned_user_id", name="uq_ticket_mention_thread_user"),
+        Index("ix_ticket_mention_inbox", "organization_id", "mentioned_user_id", "created_at"),
     )

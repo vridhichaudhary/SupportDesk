@@ -4,17 +4,23 @@ from typing import Dict, Optional
 
 from sqlalchemy.orm import Session
 
-from src.core.exceptions import ValidationException
+from src.core.exceptions import NotFoundException, ValidationException
 from src.core.ticket_states import is_valid_transition
 from src.models import (
     ActionType,
+    AssignmentHistory,
+    Customer,
+    Department,
+    Team,
     ThreadType,
     Ticket,
     TicketMerge,
     TicketStatus,
+    TicketThread,
     TicketTimeline,
+    User,
+    UserRole,
 )
-from src.repositories.thread import thread_repository
 from src.repositories.ticket import ticket_repository
 from src.schemas.thread import ThreadCreate
 from src.schemas.ticket import TicketCreate, TicketUpdate
@@ -25,6 +31,61 @@ from src.services.event_bus import event_bus
 class TicketService(BaseService[Ticket, TicketCreate, TicketUpdate]):
     def __init__(self):
         super().__init__(ticket_repository)
+
+    def _locked_ticket(self, db, ticket_id, org_id):
+        ticket = (
+            db.query(Ticket)
+            .filter(
+                Ticket.id == ticket_id,
+                Ticket.organization_id == org_id,
+                Ticket.deleted_at.is_(None),
+            )
+            .with_for_update()
+            .first()
+        )
+        if ticket is None:
+            raise NotFoundException("Ticket not found")
+        return ticket
+
+    def _validate_targets(
+        self,
+        db,
+        org_id,
+        customer_id=None,
+        assigned_user_id=None,
+        assigned_team_id=None,
+        department_id=None,
+    ):
+        if (
+            customer_id is not None
+            and not db.query(Customer.id)
+            .filter(Customer.id == customer_id, Customer.organization_id == org_id)
+            .first()
+        ):
+            raise ValidationException("Customer must belong to this organization")
+        if (
+            assigned_user_id is not None
+            and not db.query(User.id)
+            .filter(
+                User.id == assigned_user_id,
+                User.organization_id == org_id,
+                User.is_active.is_(True),
+                User.deleted_at.is_(None),
+                User.role.in_([UserRole.OWNER, UserRole.ADMIN, UserRole.AGENT]),
+            )
+            .first()
+        ):
+            raise ValidationException("Assignee must be active staff in this organization")
+        for model, target in ((Team, assigned_team_id), (Department, department_id)):
+            if (
+                target is not None
+                and not db.query(model.id)
+                .filter(
+                    model.id == target, model.organization_id == org_id, model.deleted_at.is_(None)
+                )
+                .first()
+            ):
+                raise ValidationException("Assignment target must belong to this organization")
 
     def _create_timeline_event(
         self,
@@ -66,11 +127,23 @@ class TicketService(BaseService[Ticket, TicketCreate, TicketUpdate]):
     def create_ticket(
         self, db: Session, obj_in: TicketCreate, organization_id: uuid.UUID, actor_id: uuid.UUID
     ) -> Ticket:
+        if obj_in.customer_id is None:
+            raise ValidationException("A customer is required")
+        self._validate_targets(
+            db,
+            organization_id,
+            obj_in.customer_id,
+            obj_in.assigned_user_id,
+            obj_in.assigned_team_id,
+            obj_in.department_id,
+        )
         # Generate ticket number if not provided
         if not obj_in.ticket_number:
             obj_in.ticket_number = ticket_repository.generate_ticket_number(db, organization_id)
 
-        ticket = self.repository.create(db, obj_in, organization_id)
+        ticket = Ticket(**obj_in.model_dump(), organization_id=organization_id)
+        db.add(ticket)
+        db.flush()
 
         # Initial Thread Message
         thread_in = ThreadCreate(
@@ -79,7 +152,7 @@ class TicketService(BaseService[Ticket, TicketCreate, TicketUpdate]):
             body=obj_in.body,
             sender_user_id=obj_in.created_by_id,
         )
-        thread_repository.create(db, thread_in, organization_id)
+        db.add(TicketThread(**thread_in.model_dump()))
 
         # Timeline and Audit
         self._create_timeline_event(db, ticket.id, "TICKET_CREATED", actor_user_id=actor_id)  # type: ignore[arg-type]
@@ -133,8 +206,27 @@ class TicketService(BaseService[Ticket, TicketCreate, TicketUpdate]):
         assigned_user_id: Optional[uuid.UUID],
         assigned_team_id: Optional[uuid.UUID],
     ) -> Ticket:
-        ticket = self.get_or_404(db, ticket_id, org_id)
+        ticket = self._locked_ticket(db, ticket_id, org_id)
 
+        self._validate_targets(
+            db, org_id, assigned_user_id=assigned_user_id, assigned_team_id=assigned_team_id
+        )
+        for assignment_type, old, new in (
+            ("AGENT", ticket.assigned_user_id, assigned_user_id),
+            ("TEAM", ticket.assigned_team_id, assigned_team_id),
+        ):
+            if old != new:
+                db.add(
+                    AssignmentHistory(
+                        organization_id=org_id,
+                        ticket_id=ticket.id,
+                        actor_id=actor_id,
+                        assignment_type=assignment_type,
+                        old_value_id=old,
+                        new_value_id=new,
+                        reason="Manual ticket assignment",
+                    )
+                )
         old_user = str(ticket.assigned_user_id)
         old_team = str(ticket.assigned_team_id)
 
@@ -171,7 +263,10 @@ class TicketService(BaseService[Ticket, TicketCreate, TicketUpdate]):
         actor_id: uuid.UUID,
         new_status: TicketStatus,
     ) -> Ticket:
-        ticket = self.get_or_404(db, ticket_id, org_id)
+        ticket = self._locked_ticket(db, ticket_id, org_id)
+
+        if ticket.status == new_status:
+            return ticket
 
         if not is_valid_transition(ticket.status, new_status):  # type: ignore[arg-type]
             raise ValidationException(
@@ -205,25 +300,37 @@ class TicketService(BaseService[Ticket, TicketCreate, TicketUpdate]):
         body: str,
         is_internal: bool = False,
     ) -> Ticket:
-        ticket = self.get_or_404(db, ticket_id, org_id)
+        ticket = self._locked_ticket(db, ticket_id, org_id)
 
-        thread_type = ThreadType.INTERNAL_NOTE if is_internal else ThreadType.AGENT_REPLY
+        actor = db.query(User).filter(User.id == actor_id, User.organization_id == org_id).first()
+        customer_reply = actor is not None and actor.role == UserRole.CUSTOMER
+        thread_type = (
+            ThreadType.CUSTOMER_REPLY
+            if customer_reply
+            else (ThreadType.INTERNAL_NOTE if is_internal else ThreadType.AGENT_REPLY)
+        )
         thread_in = ThreadCreate(
             ticket_id=ticket.id, thread_type=thread_type, body=body, sender_user_id=actor_id  # type: ignore[arg-type]
         )
-        thread_repository.create(db, thread_in, org_id)
+        db.add(TicketThread(**thread_in.model_dump()))
 
-        if not is_internal and ticket.status in [
-            TicketStatus.NEW,
-            TicketStatus.ASSIGNED,
-            TicketStatus.REOPENED,
-        ]:
+        if (
+            not customer_reply
+            and not is_internal
+            and ticket.status
+            in [
+                TicketStatus.NEW,
+                TicketStatus.ASSIGNED,
+                TicketStatus.REOPENED,
+            ]
+        ):
             # Auto transition to pending customer
             self.update_status(db, ticket.id, org_id, actor_id, TicketStatus.PENDING_CUSTOMER)  # type: ignore[arg-type]
 
         self._create_timeline_event(
             db, ticket.id, "REPLY_ADDED", actor_id, {"is_internal": is_internal}  # type: ignore[arg-type]
         )
+        db.commit()
         db.refresh(ticket)
         return ticket
 
@@ -235,8 +342,25 @@ class TicketService(BaseService[Ticket, TicketCreate, TicketUpdate]):
         org_id: uuid.UUID,
         actor_id: uuid.UUID,
     ) -> Ticket:
-        source_ticket = self.get_or_404(db, source_id, org_id)
-        target_ticket = self.get_or_404(db, target_id, org_id)
+        locked = (
+            db.query(Ticket)
+            .filter(
+                Ticket.id.in_([source_id, target_id]),
+                Ticket.organization_id == org_id,
+                Ticket.deleted_at.is_(None),
+            )
+            .order_by(Ticket.id)
+            .with_for_update()
+            .all()
+        )
+        by_id = {ticket.id: ticket for ticket in locked}
+        if source_id not in by_id or target_id not in by_id:
+            raise NotFoundException("Ticket not found")
+        source_ticket, target_ticket = by_id[source_id], by_id[target_id]
+        if source_ticket.customer_id != target_ticket.customer_id:
+            raise ValidationException("Only tickets for the same customer can be merged")
+        if TicketStatus.CANCELLED in (source_ticket.status, target_ticket.status):
+            raise ValidationException("Cancelled tickets cannot be merged")
 
         if source_id == target_id:
             raise ValidationException("Cannot merge a ticket into itself")

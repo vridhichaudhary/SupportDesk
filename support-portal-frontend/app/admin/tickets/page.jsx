@@ -138,7 +138,7 @@ export default function AdminTicketsPage() {
     setLoading(true);
     setError(null);
     try {
-      const params = { skip: (page - 1) * LIMIT, limit: LIMIT };
+      const params = { skip: (page - 1) * LIMIT, limit: LIMIT, sort_by: sortBy, sort_order: sortDir };
       if (search.trim()) params.q = search.trim();
       if (statusFilter !== "all") params.status = statusFilter;
       if (priorityFilter !== "all") params.priority = priorityFilter;
@@ -153,7 +153,7 @@ export default function AdminTicketsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, statusFilter, priorityFilter]);
+  }, [page, search, statusFilter, priorityFilter, sortBy, sortDir]);
 
   useEffect(() => {
     fetchTickets();
@@ -178,15 +178,7 @@ export default function AdminTicketsPage() {
 
   const totalPages = Math.ceil(total / LIMIT);
 
-  const displayItems = [...items].sort((a, b) => {
-    let va = a[sortBy] ?? "";
-    let vb = b[sortBy] ?? "";
-    if (typeof va === "string") va = va.toLowerCase();
-    if (typeof vb === "string") vb = vb.toLowerCase();
-    if (va < vb) return sortDir === "asc" ? -1 : 1;
-    if (va > vb) return sortDir === "asc" ? 1 : -1;
-    return 0;
-  });
+  const displayItems = items;
 
   return (
     <div className="max-w-7xl mx-auto space-y-5">

@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import List, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 
 from src.models import TicketCategory, TicketPriority, TicketSource, TicketStatus
 from src.schemas.customer import CustomerResponse
@@ -10,8 +10,8 @@ from src.schemas.thread import ThreadResponse
 
 
 class TicketBase(BaseModel):
-    subject: str
-    body: str
+    subject: str = Field(min_length=1, max_length=255)
+    body: str = Field(min_length=1, max_length=50000)
     priority: TicketPriority = TicketPriority.MEDIUM
     category: TicketCategory = TicketCategory.GENERAL
     source: TicketSource = TicketSource.WEB
@@ -19,11 +19,18 @@ class TicketBase(BaseModel):
     assigned_user_id: Optional[uuid.UUID] = None
     assigned_team_id: Optional[uuid.UUID] = None
 
+    @field_validator("subject", "body")
+    @classmethod
+    def nonblank(cls, value):
+        if not value.strip():
+            raise ValueError("Ticket text cannot be blank")
+        return value.strip()
+
 
 class TicketCreate(TicketBase):
-    customer_id: uuid.UUID
+    customer_id: Optional[uuid.UUID] = None
     created_by_id: Optional[uuid.UUID] = None
-    ticket_number: str
+    ticket_number: str = Field(default="", max_length=50)
 
 
 class TicketUpdate(BaseModel):
@@ -70,8 +77,15 @@ class TicketDetailResponse(TicketResponse):
 
 
 class TicketReplyRequest(BaseModel):
-    body: str
+    body: str = Field(min_length=1, max_length=50000)
     is_internal: bool = False
+
+    @field_validator("body")
+    @classmethod
+    def nonblank(cls, value):
+        if not value.strip():
+            raise ValueError("Reply cannot be blank")
+        return value.strip()
 
 
 class TicketMergeRequest(BaseModel):
@@ -79,7 +93,7 @@ class TicketMergeRequest(BaseModel):
 
 
 class BulkActionRequest(BaseModel):
-    ticket_ids: List[uuid.UUID]
+    ticket_ids: List[uuid.UUID] = Field(min_length=1, max_length=100)
 
 
 class BulkAssignRequest(BulkActionRequest):
