@@ -15,7 +15,6 @@ import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
-import google.generativeai as genai
 import structlog
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -39,6 +38,7 @@ from src.models import (
     WorkflowExecution,
 )
 from src.services.ai_observability import observe_ai_call
+from src.services.gemini_provider import GeminiModel
 
 logger = structlog.get_logger()
 
@@ -62,8 +62,7 @@ class RoutingEngine:
     def __init__(self):
         self.model_version = settings.GEMINI_MODEL
         if settings.GEMINI_API_KEY:
-            genai.configure(api_key=settings.GEMINI_API_KEY)
-            self.model = genai.GenerativeModel(self.model_version)
+            self.model = GeminiModel(self.model_version, settings.GEMINI_API_KEY)
         else:
             self.model = None
 

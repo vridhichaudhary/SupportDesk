@@ -2,12 +2,13 @@ import abc
 import math
 from typing import List, Optional
 
-import google.generativeai as genai
 import structlog
+from google.genai import types
 
 from src.core.config import settings
 from src.core.exceptions import ServiceUnavailableException
 from src.services.ai_observability import observe_ai_call
+from src.services.gemini_provider import get_gemini_client
 
 logger = structlog.get_logger()
 
@@ -30,25 +31,29 @@ class GeminiEmbeddingProvider(EmbeddingProvider):
     def __init__(self, api_key: str):
         self.api_key = api_key
         self.model_name = settings.GEMINI_EMBEDDING_MODEL
-        genai.configure(api_key=self.api_key)
+
+    def _embed(self, texts, task_type, operation):
+        return observe_ai_call(
+            operation,
+            self.model_name,
+            lambda: get_gemini_client(self.api_key).models.embed_content(
+                model=self.model_name.removeprefix("models/"),
+                contents=texts,
+                config=types.EmbedContentConfig(
+                    task_type=task_type.upper(), output_dimensionality=768
+                ),
+            ),
+            kind="embedding",
+        )
 
     def get_embedding(
         self, text: str, task_type: str = "retrieval_document"
     ) -> Optional[List[float]]:
         try:
-            kwargs = {"model": self.model_name, "content": text, "task_type": task_type}
-            # For 768-dim pgvector column compatibility
-            if "embedding-001" in self.model_name or "embedding-2" in self.model_name:
-                kwargs["output_dimensionality"] = 768
-            response = observe_ai_call(
-                "knowledge_embedding",
-                self.model_name,
-                lambda: genai.embed_content(
-                    **kwargs, request_options={"timeout": 30, "retry": None}
-                ),
-                kind="embedding",
-            )
-            return validate_embedding(response["embedding"])
+            response = self._embed([text], task_type, "knowledge_embedding")
+            if not response.embeddings or len(response.embeddings) != 1:
+                raise ValueError("Embedding response size mismatch")
+            return validate_embedding(response.embeddings[0].values)
         except Exception as e:
             logger.error("Gemini embedding generation failed", error_type=type(e).__name__)
             raise ServiceUnavailableException("Knowledge embedding service is unavailable.") from e
@@ -57,21 +62,13 @@ class GeminiEmbeddingProvider(EmbeddingProvider):
         self, texts: List[str], task_type: str = "retrieval_document"
     ) -> List[Optional[List[float]]]:
         try:
-            kwargs = {"model": self.model_name, "content": texts, "task_type": task_type}
-            if "embedding-001" in self.model_name or "embedding-2" in self.model_name:
-                kwargs["output_dimensionality"] = 768
-            response = observe_ai_call(
-                "knowledge_embedding_batch",
-                self.model_name,
-                lambda: genai.embed_content(
-                    **kwargs, request_options={"timeout": 30, "retry": None}
-                ),
-                kind="embedding",
-            )
-            embeddings = response.get("embedding", [])
+            if not texts:
+                return []
+            response = self._embed(texts, task_type, "knowledge_embedding_batch")
+            embeddings = response.embeddings or []
             if len(embeddings) != len(texts):
                 raise ValueError("Embedding batch size mismatch")
-            return [validate_embedding(vector) for vector in embeddings]
+            return [validate_embedding(embedding.values) for embedding in embeddings]
         except Exception as e:
             logger.error(
                 "Gemini batch embedding generation failed",

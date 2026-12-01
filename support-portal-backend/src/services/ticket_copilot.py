@@ -19,7 +19,6 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
-import google.generativeai as genai
 import structlog
 from sqlalchemy.orm import Session
 
@@ -35,6 +34,7 @@ from src.models import (
 )
 from src.repositories.thread import thread_repository
 from src.services.ai_observability import observe_ai_call
+from src.services.gemini_provider import GeminiModel
 from src.services.retrieval import retrieval_service
 
 logger = structlog.get_logger()
@@ -44,8 +44,7 @@ class TicketCopilotService:
     def __init__(self):
         self.model_name = settings.GEMINI_MODEL
         if settings.GEMINI_API_KEY:
-            genai.configure(api_key=settings.GEMINI_API_KEY)
-            self.model = genai.GenerativeModel(self.model_name)
+            self.model = GeminiModel(self.model_name, settings.GEMINI_API_KEY)
         else:
             self.model = None
 

@@ -82,7 +82,9 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         from src.services.ai_observability import shutdown_observability
+        from src.services.gemini_provider import close_gemini_clients
 
+        close_gemini_clients()
         shutdown_observability()
         logger.info("Application shutting down")
 

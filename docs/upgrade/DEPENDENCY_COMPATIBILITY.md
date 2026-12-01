@@ -1,5 +1,10 @@
 # SupportDesk dependency compatibility
 
+Update 1 December 2026: runtime Gemini callers now use `google-genai==3.6.1`.
+See [provider results](GEMINI_PROVIDER_RESULTS.md) for regression and live-call
+evidence. The inventory below records the earlier baseline; graph and other
+compatibility exit gates remain outstanding.
+
 Recorded 23 November 2026 from the repository at `156d9f4` and an isolated baseline install. The proposed AI stack still needs runtime contract tests; a resolver success alone does not prove SDK interoperability.
 
 ## Current inventory

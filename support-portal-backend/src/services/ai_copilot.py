@@ -2,7 +2,6 @@ import uuid
 from datetime import timezone
 from typing import List, Optional, Tuple
 
-import google.generativeai as genai
 import structlog
 from sqlalchemy.orm import Session
 
@@ -10,6 +9,7 @@ from src.core.config import settings
 from src.core.exceptions import ValidationException
 from src.models import AIChatMessage, AIChatSession, User
 from src.services.ai_observability import observe_ai_call
+from src.services.gemini_provider import GeminiModel
 from src.services.retrieval import retrieval_service
 
 logger = structlog.get_logger()
@@ -19,8 +19,7 @@ class AICopilotService:
     def __init__(self):
         self.model_name = settings.GEMINI_MODEL
         if settings.GEMINI_API_KEY:
-            genai.configure(api_key=settings.GEMINI_API_KEY)
-            self.model = genai.GenerativeModel(self.model_name)
+            self.model = GeminiModel(self.model_name, settings.GEMINI_API_KEY)
         else:
             self.model = None
 

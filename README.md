@@ -49,7 +49,7 @@ and provider quotas apply; this is not an always-on production SLA.
 
 ## Current verification
 
-Backend regression suite: **269 passed, 1 skipped**. Frontend lint passes; the
+Backend regression suite: **278 passed, 1 skipped**. Frontend lint passes; the
 latest production build generated 34 pages using Webpack in the local sandbox.
 Tests use isolated SQLite databases and mocked external providers. Separate live
 Prisma/Redis API checks and Supabase/Gemini ingestion checks are documented below.
@@ -58,6 +58,7 @@ Prisma/Redis API checks and Supabase/Gemini ingestion checks are documented belo
 - [Private storage results](docs/upgrade/PRIVATE_STORAGE_RESULTS.md)
 - [Document execution results](docs/upgrade/DOCUMENT_PROCESSING_RESULTS.md)
 - [LLM observability results](docs/upgrade/LLM_OBSERVABILITY_RESULTS.md)
+- [Shared Gemini provider results](docs/upgrade/GEMINI_PROVIDER_RESULTS.md)
 
 A passing test suite or deployed endpoint does not prove every hosted workflow.
 The manual hosted document upload-to-completion check is still awaiting a result.
@@ -132,7 +133,8 @@ If the local sandbox blocks Turbopack build-worker port binding, use
 
 Routing, KB indexing, webhook delivery and scheduled analytics/SLA tasks still
 need a working hosted executor. Email currently uses the console provider, so
-real email delivery is not verified. The shared AI graph/provider migration,
+real email delivery is not verified. The shared Gemini provider migration is
+implemented; the AI workflow graph,
 comprehensive evaluation datasets and quality gates, budget enforcement, complete
 browser/mobile validation, and load testing remain unfinished. Telemetry cost
 estimates are not evidence of billed costs or monetary savings.

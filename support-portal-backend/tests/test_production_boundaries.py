@@ -280,7 +280,8 @@ def test_missing_embeddings_never_fabricate_vectors():
 def test_invalid_provider_embedding_is_an_explicit_failure(bad_vector):
     provider = GeminiEmbeddingProvider("test-key")
     with patch(
-        "src.services.embeddings.genai.embed_content", return_value={"embedding": bad_vector}
+        "src.services.embeddings.GeminiEmbeddingProvider._embed",
+        return_value=MagicMock(embeddings=[MagicMock(values=bad_vector)]),
     ):
         with pytest.raises(ServiceUnavailableException):
             provider.get_embedding("Private input")
@@ -289,7 +290,8 @@ def test_invalid_provider_embedding_is_an_explicit_failure(bad_vector):
 def test_provider_failure_never_returns_a_successful_embedding():
     provider = GeminiEmbeddingProvider("test-key")
     with patch(
-        "src.services.embeddings.genai.embed_content", side_effect=RuntimeError("secret payload")
+        "src.services.embeddings.GeminiEmbeddingProvider._embed",
+        side_effect=RuntimeError("secret payload"),
     ):
         with pytest.raises(ServiceUnavailableException, match="unavailable"):
             provider.get_embedding("Private input")
